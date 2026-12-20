@@ -1,10 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
+import { supabaseUrl } from './supabase-url'
 const publicKey =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 export const auth =
-  process.env.NEXT_PUBLIC_SUPABASE_URL && publicKey
-    ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, publicKey).auth
+  supabaseUrl && publicKey
+    ? createClient(supabaseUrl, publicKey).auth
     : null
 export async function request<T = unknown>(
   action: string,

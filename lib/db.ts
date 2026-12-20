@@ -1,12 +1,9 @@
-import postgres from 'postgres'
+import { databaseUrl, openPostgres } from './postgres'
 import type { PGlite } from '@electric-sql/pglite'
 import { readFile } from 'node:fs/promises'
 import seed from '@/data/store.json'
 import type { Review, Store } from './model'
-const connectionString =
-  process.env.DATABASE_URL ||
-  process.env.POSTGRES_URL ||
-  process.env.SUPABASE_DB_URL
+const connectionString = databaseUrl()
 export type Query = <T = Record<string, unknown>>(
   text: string,
   values?: unknown[],
@@ -21,6 +18,7 @@ const globalDB = globalThis as typeof globalThis & {
 export function local() {
   return (
     !connectionString &&
+    !process.env.SUPABASE_DB_PASSWORD &&
     process.env.LOCAL_DATABASE === '1' &&
     process.env.NODE_ENV !== 'production'
   )
@@ -55,13 +53,7 @@ export async function embedded(path?: string): Promise<Database> {
 async function connect(): Promise<Database> {
   if (local()) return embedded('./.local/postgres')
   if (!connectionString) throw Error('DATABASE_URL is required')
-  const sql = postgres(connectionString, {
-    prepare: false,
-    max: 4,
-    ssl: 'verify-full',
-    connect_timeout: 5,
-    idle_timeout: 20,
-  })
+  const sql = openPostgres(connectionString)
   const wrap =
     (conn: Pick<typeof sql, 'unsafe'>): Query =>
     async <T>(text: string, params: unknown[] = []) =>
@@ -96,16 +88,16 @@ export async function readStore(q: Query, lock = false) {
         email: settings.email || (useSeedContacts ? seed.settings.email : ''),
         phone: settings.phone || (useSeedContacts ? seed.settings.phone : ''),
         whatsapp:
-          settings.whatsapp ||
-          (useSeedContacts ? seed.settings.whatsapp : ''),
+          settings.whatsapp || (useSeedContacts ? seed.settings.whatsapp : ''),
       },
     },
   }
 }
 export async function writeStore(q: Query, store: Store) {
-  await q('update boutique.store set content=$1,version=version+1 where id=1', [
-    JSON.stringify(store),
-  ])
+  await q(
+    'update boutique.store set content=$1::text::jsonb,version=version+1 where id=1',
+    [JSON.stringify(store)],
+  )
 }
 export async function readPublic() {
   let content: Store = seed,
@@ -158,12 +150,18 @@ export function needsPhone() {
     !process.env.MSG91_TEMPLATE_ID
   )
 }
+export function webhookSecret() {
+  const value = process.env.RAZORPAY_WEBHOOK_SECRET
+  return value?.trim() && !/^https?:\/\//i.test(value.trim())
+    ? value
+    : undefined
+}
 export function canPay() {
   return Boolean(
     (testMode() ||
       (!local() && process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_'))) &&
     process.env.RAZORPAY_KEY_SECRET &&
-    process.env.RAZORPAY_WEBHOOK_SECRET &&
+    webhookSecret() &&
     (local() || (connectionString && process.env.CRON_SECRET)) &&
     (!needsPhone() || otpConfigured()),
   )

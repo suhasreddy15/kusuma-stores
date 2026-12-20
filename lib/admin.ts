@@ -6,6 +6,7 @@ import { changeStatus, refund } from './orders'
 import { z } from 'zod'
 import sharp from 'sharp'
 import { createClient } from '@supabase/supabase-js'
+import { supabaseUrl as url } from './supabase-url'
 import { randomUUID } from 'node:crypto'
 export async function dashboard() {
   const { query: q } = await database()
@@ -27,6 +28,7 @@ export async function dashboard() {
     q('select * from boutique.outbox where sent is null and attempts>=10'),
   ])
   return {
+    localPreview: local(),
     version,
     content,
     orders,
@@ -102,9 +104,8 @@ export async function manage(action: string, body: unknown) {
   return dashboard()
 }
 export async function upload(req: Request) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-    secret =
-      process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  const secret =
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
   const file = (await req.formData()).get('image')
   if (!(file instanceof File) || file.size > 4000000)
     throw new Problem('Choose an image below 4 MB.')
@@ -153,9 +154,8 @@ export async function media(body: unknown) {
         .optional(),
     })
     .parse(body)
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-    secret =
-      process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  const secret =
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
   const bucket =
     !local() && url && secret
       ? createClient(url, secret, {

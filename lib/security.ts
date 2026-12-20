@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { Problem } from './model'
 import { database } from './db'
+import { supabaseUrl } from './supabase-url'
 export function sign(value: string, key: string) {
   return createHmac('sha256', key).update(value).digest('hex')
 }
@@ -72,14 +73,14 @@ expires=case when l.expires<now() then excluded.expires else l.expires end retur
 }
 export async function user(req: Request) {
   const token = req.headers.get('authorization')?.replace(/^Bearer /, '')
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-    key =
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!token || !url || !key) throw new Problem('Please sign in to continue.')
+  const key =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!token || !supabaseUrl || !key)
+    throw new Problem('Please sign in to continue.')
   const {
     data: { user },
-  } = await createClient(url, key, {
+  } = await createClient(supabaseUrl, key, {
     auth: { persistSession: false },
   }).auth.getUser(token)
   if (!user?.email || !user.email_confirmed_at)

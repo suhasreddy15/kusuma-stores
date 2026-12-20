@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { request, message } from '@/lib/client'
+import PasswordField from '@/components/PasswordField'
 import {
   money,
   type Order,
@@ -22,10 +23,9 @@ import {
   ShoppingBag,
   Flower2,
   ChartNoAxesColumn,
-  Eye,
-  EyeOff,
 } from 'lucide-react'
 type Snapshot = {
+  localPreview: boolean
   version: number
   content: Store
   orders: Order[]
@@ -591,6 +591,11 @@ function Analytics({ data, run }: { data: Snapshot; run: Run }) {
   const stock = variants.filter((v) => !v.madeToOrder)
   return (
     <div className="stack">
+      <p>
+        {data.localPreview
+          ? 'Local preview · Products, orders and uploads are saved on this computer only.'
+          : 'Connected to PostgreSQL · Changes are saved to the configured database.'}
+      </p>
       <div className="metrics">
         {[
           [
@@ -866,7 +871,6 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
     [dirty, changed] = useState(false),
     [busy, wait] = useState(false),
     [note, say] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   useEffect(() => {
     if (!dirty) return
     const warn = (e: BeforeUnloadEvent) => {
@@ -911,25 +915,7 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
           }}
         >
           <h1>Kusuma</h1>
-          <label>
-            Admin password
-            <div className="admin-password-field">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                name="password"
-                required
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((visible) => !visible)}
-              >
-                {showPassword ? <EyeOff /> : <Eye />}
-              </button>
-            </div>
-          </label>
+          <PasswordField label="Admin password" />
           <button className="pill" disabled={busy}>
             Sign in
           </button>

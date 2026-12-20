@@ -8,6 +8,7 @@ import {
   writeStore,
   needsPhone,
   local,
+  webhookSecret,
 } from './db'
 import { consumePhone, phoneToken } from './phone'
 import { calculate, Order, Problem, Quote, Store, money } from './model'
@@ -59,7 +60,7 @@ export async function reserve(
   await writeStore(q, content)
   const id = randomUUID()
   await q(
-    'insert into boutique.orders(id,customer,email,address,gift,whatsapp,quote,code) values($1,$2,$3,$4,$5,$6,$7,$8)',
+    'insert into boutique.orders(id,customer,email,address,gift,whatsapp,quote,code) values($1,$2,$3,$4::text::jsonb,$5,$6,$7::text::jsonb,$8)',
     [
       id,
       customer,
@@ -185,7 +186,7 @@ export async function verify(id: string, payment: string, signature: string) {
   if (!confirmed) throw new Problem('Payment needs manual review.')
 }
 export async function webhook(raw: string, signature: string) {
-  const secret = env.RAZORPAY_WEBHOOK_SECRET
+  const secret = webhookSecret()
   if (!secret || !same(sign(raw, secret), signature))
     throw new Problem('Signature rejected.')
   const { event, payload } = JSON.parse(raw),
@@ -299,14 +300,22 @@ export async function maintain() {
   return { expired, attempted: await deliverNotifications() }
 }
 export async function deliverNotifications() {
+  const emailReady = Boolean(env.RESEND_API_KEY && env.RESEND_FROM)
+  const whatsappReady = canNotify()
+  if (!emailReady && !whatsappReady) return 0
   const db = await database()
   const jobs = await db.query<{
     id: string
     order_id: string
     event: string
     channel: string
-  }>(`update boutique.outbox set attempts=attempts+1,due=now()+interval '5 minutes' where id in
-(select id from boutique.outbox where sent is null and due<=now() and attempts<10 order by due limit 20 for update skip locked) returning *`)
+  }>(
+    `update boutique.outbox set attempts=attempts+1,due=now()+interval '5 minutes' where id in
+    (select id from boutique.outbox where sent is null and due<=now() and attempts<10
+    and ((channel='email' and $1::boolean) or (channel='whatsapp' and $2::boolean))
+    order by due limit 20 for update skip locked) returning *`,
+    [emailReady, whatsappReady],
+  )
   await Promise.all(
     jobs.map(async (job) => {
       try {
@@ -321,11 +330,6 @@ export async function deliverNotifications() {
           o.tracking || 'No tracking link yet',
         ]
         const email = job.channel === 'email'
-        if (
-          (email && (!env.RESEND_API_KEY || !env.RESEND_FROM)) ||
-          (!email && !canNotify())
-        )
-          return
         const url = email
           ? 'https://api.resend.com/emails'
           : 'https://graph.facebook.com/' +

@@ -23,6 +23,7 @@ import Image from 'next/image'
 import { useBag } from '@/lib/cart'
 import Link from 'next/link'
 import { PhoneCheck, Confirmation, type Receipt } from './Checkout'
+import PasswordField from './PasswordField'
 type Submit = FormEvent<HTMLFormElement>
 function data(e: Submit) {
   e.preventDefault()
@@ -437,16 +438,11 @@ export function Account() {
             Email
             <input type="email" required name="email" autoComplete="email" />
           </label>
-          <label>
-            Password
-            <input
-              type="password"
-              required
-              minLength={8}
-              name="password"
-              autoComplete={signup ? 'new-password' : 'current-password'}
-            />
-          </label>
+          <PasswordField
+            key={signup ? 'signup' : 'login'}
+            newPassword={signup}
+            minLength={8}
+          />
           <button className="pill" disabled={busy}>
             {signup ? 'Create account' : 'Sign in'}
           </button>

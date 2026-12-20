@@ -1,8 +1,9 @@
 import type { NextConfig } from 'next'
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+import { supabaseUrl as url } from './lib/supabase-url'
 const config: NextConfig = {
   devIndicators: false,
   serverExternalPackages: ['@electric-sql/pglite', 'postgres', 'sharp'],
+  outputFileTracingIncludes: { '/*': ['./supabase/prod-ca-2021.crt'] },
   images: {
     remotePatterns: url
       ? [new URL('/storage/v1/object/public/kusuma/**', url)]

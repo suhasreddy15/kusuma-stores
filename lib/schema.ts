@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { supabaseUrl } from './supabase-url'
 const required = z.string().trim().min(1)
 const name = required.max(100),
   text = required.max(4000)
@@ -14,12 +15,13 @@ const image = required
       /^\/art\/[\w-]+\.webp$/.test(x) ||
       (process.env.NODE_ENV === 'development' &&
         process.env.LOCAL_DATABASE === '1' &&
+        !process.env.DATABASE_URL &&
+        !process.env.POSTGRES_URL &&
+        !process.env.SUPABASE_DB_URL &&
+        !process.env.SUPABASE_DB_PASSWORD &&
         /^\/media\/[a-f0-9-]{36}\.webp$/.test(x)) ||
-      (!!process.env.NEXT_PUBLIC_SUPABASE_URL &&
-        x.startsWith(
-          process.env.NEXT_PUBLIC_SUPABASE_URL +
-            '/storage/v1/object/public/kusuma/',
-        ) &&
+      (!!supabaseUrl &&
+        x.startsWith(supabaseUrl + '/storage/v1/object/public/kusuma/') &&
         /\/[\w-]+\.webp$/.test(x) &&
         !x.includes('..')),
     'Upload an image first',

@@ -7,6 +7,7 @@ Object.assign(process.env, {
   DATABASE_URL: '',
   POSTGRES_URL: '',
   SUPABASE_DB_URL: '',
+  SUPABASE_DB_PASSWORD: '',
 })
 const app = require('next')({ dev: false, hostname: '127.0.0.1' })
 async function checkBag(origin) {

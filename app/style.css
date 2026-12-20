@@ -937,6 +937,33 @@ textarea {
 .stack label {
   display: block;
 }
+.password-field {
+  position: relative;
+  margin-top: 0.3em;
+}
+.password-field input[name='password'] {
+  padding-right: 3rem;
+}
+.password-field input::-ms-reveal {
+  display: none;
+}
+.password-field button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 2.8rem;
+  display: grid;
+  place-items: center;
+  color: var(--wine);
+  border-radius: 0.55em;
+}
+.password-field button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: -3px;
+}
+.password-field svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
 .stack
   label
   :is(

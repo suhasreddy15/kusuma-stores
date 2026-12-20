@@ -6,6 +6,7 @@ const origin =
 process.loadEnvFile('.env.local')
 assert.equal(process.env.LOCAL_DATABASE, '1')
 assert(!process.env.DATABASE_URL)
+assert(!process.env.SUPABASE_DB_PASSWORD)
 assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
 ;(async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -106,7 +107,8 @@ assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
     if (
       process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') &&
       process.env.RAZORPAY_KEY_SECRET &&
-      process.env.RAZORPAY_WEBHOOK_SECRET
+      process.env.RAZORPAY_WEBHOOK_SECRET &&
+      !/^https?:\/\//i.test(process.env.RAZORPAY_WEBHOOK_SECRET.trim())
     ) {
       await btn('Generate OTP').waitFor()
       assert.match(

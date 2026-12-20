@@ -166,7 +166,7 @@ export async function POST(req: Request, ctx: Context) {
         case 'profile': {
           const p = schema.profile.parse(body)
           await q(
-            'update boutique.profiles set name=$1,addresses=$2 where id=$3',
+            'update boutique.profiles set name=$1,addresses=$2::text::jsonb where id=$3',
             [p.name, JSON.stringify(p.addresses), await user(req)],
           )
           break

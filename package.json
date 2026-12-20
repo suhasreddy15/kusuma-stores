@@ -7,14 +7,18 @@
     "build": "next build --webpack",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "supabase:check": "node --import ./scripts/load-env.mjs --import tsx scripts/supabase.ts",
+    "supabase:setup": "node --import ./scripts/load-env.mjs --import tsx scripts/supabase.ts --setup"
   },
   "keywords": [],
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource-variable/lora": "^5.3.1",
     "@fontsource/great-vibes": "^5.3.1",
-    "@supabase/supabase-js": "^2.120.0",
+    "@next/env": "^16.5.1",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
     "framer-motion": "^15.0.2",
     "lucide-react": "^1.91.0",
     "next": "^16.5.1",
