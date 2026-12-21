@@ -7,7 +7,17 @@ import {
   type FormEvent,
 } from 'react'
 import { useRouter } from 'next/navigation'
-import { Minus, Plus, Trash2 } from 'lucide-react'
+import {
+  ChevronDown,
+  Gift,
+  Minus,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react'
+import DeliveryFields, { emptyAddress as empty } from './DeliveryFields'
+import OrderTotals from './OrderTotals'
 import { auth, message, request } from '@/lib/client'
 import {
   Address,
@@ -183,67 +193,6 @@ export function ReviewForm({
     </details>
   )
 }
-const empty: Address = {
-  name: '',
-  phone: '',
-  street: '',
-  city: '',
-  state: '',
-  pin: '',
-}
-function Fields({
-  value,
-  onChange,
-}: {
-  value: Address
-  onChange: (a: Address) => void
-}) {
-  return (
-    <div className="grid grid-cols-2 gap-3">
-      {(Object.keys(empty) as (keyof Address)[]).map((k) => (
-        <label className={k === 'street' ? 'col-span-2' : ''} key={k}>
-          {
-            {
-              name: 'Full Name',
-              phone: 'Mobile (+91)',
-              street: 'Street and locality',
-              city: 'City',
-              state: 'State',
-              pin: 'PIN code',
-            }[k]
-          }
-          <input
-            required
-            name={k}
-            maxLength={
-              k === 'street' ? 350 : k === 'phone' ? 10 : k === 'pin' ? 6 : 100
-            }
-            inputMode={k === 'phone' || k === 'pin' ? 'numeric' : 'text'}
-            autoComplete={
-              {
-                name: 'name',
-                phone: 'tel-national',
-                street: 'street-address',
-                city: 'address-level2',
-                state: 'address-level1',
-                pin: 'postal-code',
-              }[k]
-            }
-            pattern={
-              k === 'phone'
-                ? '[6-9][0-9]{9}'
-                : k === 'pin'
-                  ? '[1-9][0-9]{5}'
-                  : undefined
-            }
-            value={value[k]}
-            onChange={(e) => onChange({ ...value, [k]: e.target.value })}
-          />
-        </label>
-      ))}
-    </div>
-  )
-}
 type AccountData = { profile: Profile; orders: Order[] }
 function Track() {
   const { run, busy, note } = useAction()
@@ -340,8 +289,8 @@ export function Account() {
             </label>
             <h3>Saved addresses</h3>
             {profile.addresses.map((addr, i) => (
-              <div key={i}>
-                <Fields
+              <div className="saved-location" key={i}>
+                <DeliveryFields
                   value={addr}
                   onChange={(v) =>
                     set({
@@ -473,6 +422,8 @@ async function gateway() {
   ).Razorpay
 }
 export function Cart({
+  stage,
+  step,
   s,
   payments,
   notifications,
@@ -481,6 +432,8 @@ export function Cart({
   offline,
   close,
 }: {
+  stage: 'bag' | 'checkout'
+  step: (stage: 'bag' | 'checkout') => void
   s: PublicStore
   payments: boolean
   notifications: boolean
@@ -493,13 +446,16 @@ export function Cart({
   const [code, coupon] = useState(''),
     [entry, type] = useState(''),
     [quote, price] = useState<Quote>(),
-    [stage, step] = useState<'bag' | 'checkout'>('bag'),
+    [expanded, showAll] = useState(false),
+    [giftOpen, setGiftOpen] = useState(false),
     [attempt, retry] = useState(0),
     [quoteError, setQuoteError] = useState(''),
     [gift, setGift] = useState(''),
     [whatsapp, setWhatsapp] = useState(false),
-    [selected, selectAddress] = useState(0),
-    [address, fill] = useState(empty),
+    [{ selected, address }, setDelivery] = useState({
+      selected: -1,
+      address: empty,
+    }),
     [addresses, set] = useState<Address[]>([]),
     [email, contact] = useState(''),
     [done, finish] = useState<Receipt>(),
@@ -561,8 +517,10 @@ export function Cart({
           contact((prev) => prev || data.session!.user.email || '')
           const { profile } = await request<AccountData>('account', {}, true)
           set(profile.addresses)
-          fill((prev) =>
-            prev === empty ? profile.addresses[0] || empty : prev,
+          setDelivery((prev) =>
+            prev.address === empty && profile.addresses.length
+              ? { selected: 0, address: profile.addresses[0] }
+              : prev,
           )
         }
       })
@@ -676,12 +634,14 @@ export function Cart({
       }
     })
   }
-  return (
-    <div className="stack bag" ref={content}>
+  const longOrder = stage === 'checkout' && lines.length > 3
+  const visibleLines = longOrder && !expanded ? lines.slice(0, 2) : lines
+  const order = (
+    <div className={stage === 'checkout' ? 'stack checkout-summary' : 'stack'}>
       {stage === 'checkout' && (
         <div className="row justify-between">
           <h3 data-title tabIndex={-1}>
-            Your order
+            <ShoppingBag aria-hidden="true" /> Your order
           </h3>
           <button
             type="button"
@@ -693,7 +653,7 @@ export function Cart({
           </button>
         </div>
       )}
-      {lines.map((l, i) => {
+      {visibleLines.map((l, i) => {
         const p = s.products.find((p) => p.id === l.id),
           v = p?.variants.find((x) => x.name === l.variant)
         const unitPrice = totals?.items[i]?.price ?? v?.price
@@ -741,6 +701,18 @@ export function Cart({
           </div>
         )
       })}
+      {longOrder && (
+        <button
+          type="button"
+          className="text-link"
+          aria-expanded={expanded}
+          onClick={() => showAll(!expanded)}
+        >
+          {expanded
+            ? 'Show fewer items'
+            : 'Show all ' + lines.length + ' items'}
+        </button>
+      )}
       {stage === 'bag' && (
         <form
           className="row coupon"
@@ -775,26 +747,11 @@ export function Cart({
         </form>
       )}
       {totals && (
-        <div className="bag-totals" aria-live="polite">
-          <div>
-            <span>Subtotal</span>
-            <span>{money(totals.subtotal)}</span>
-          </div>
-          <div>
-            <span>Delivery</span>
-            <span>{totals.shipping ? money(totals.shipping) : 'Free'}</span>
-          </div>
-          {totals.discount > 0 && (
-            <div className="text-green-800">
-              <span>Coupon savings</span>
-              <span>−{money(totals.discount)}</span>
-            </div>
-          )}
-          <h3>
-            <span>{offline || quoteError ? 'Estimated total' : 'Total'}</span>{' '}
-            <strong>{money(totals.total)}</strong>
-          </h3>
-        </div>
+        <OrderTotals
+          quote={totals}
+          estimated={offline || !!quoteError}
+          code={code}
+        />
       )}
       {(quoteError || estimateError || (offline && code)) && (
         <output aria-live="polite">
@@ -803,122 +760,154 @@ export function Cart({
             'We’ll check your coupon when the store reconnects. No discount has been applied yet.'}
         </output>
       )}
+    </div>
+  )
+  return (
+    <div className="stack bag" ref={content}>
       {stage === 'bag' ? (
-        <button
-          className="pill checkout-action"
-          onClick={() => {
-            step('checkout')
-            if (offline) reconnect()
-          }}
-          disabled={!totals || refreshing}
-        >
-          Checkout
-        </button>
+        <>
+          {order}
+          <button
+            className="pill checkout-action"
+            onClick={() => {
+              step('checkout')
+              if (offline) reconnect()
+            }}
+            disabled={!totals || refreshing}
+          >
+            Checkout
+          </button>
+        </>
       ) : (
         <form
-          className="stack"
+          className="checkout-layout"
           onSubmit={(e) => {
             e.preventDefault()
             purchase()
           }}
         >
-          <h3>Delivery within India</h3>
-          {addresses.length > 0 && (
-            <select
-              aria-label="Saved addresses"
-              value={selected}
-              onChange={(e) => {
-                selectAddress(+e.target.value)
-                fill(addresses[+e.target.value] || empty)
-              }}
+          {order}
+          <div className="checkout-details">
+            <DeliveryFields
+              key={selected}
+              value={address}
+              onChange={(address) => setDelivery({ selected, address })}
+              email={email}
+              onEmail={contact}
             >
-              {addresses.map((a, i) => (
-                <option key={i} value={i}>
-                  {a.name}, {a.street}
-                </option>
-              ))}
-              <option value="-1">New address</option>
-            </select>
-          )}
-          <Fields value={address} onChange={fill} />
-          <label>
-            Email
-            <input
-              required
-              type="email"
-              name="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => contact(e.target.value)}
-            />
-          </label>
-          <textarea
-            name="gift"
-            value={gift}
-            onChange={(e) => setGift(e.target.value)}
-            placeholder="Personalised gift message (optional)"
-            maxLength={500}
-          />
-          {notifications && (
-            <label>
-              <input
-                name="whatsapp"
-                type="checkbox"
-                checked={whatsapp}
-                onChange={(e) => setWhatsapp(e.target.checked)}
-              />{' '}
-              Send order updates to this number on WhatsApp
-            </label>
-          )}
-          {testMode && payments && (
-            <small>Razorpay test mode · No real money will be charged.</small>
-          )}
-          {ready && !busy && (
-            <PhoneCheck
-              enabled={otp}
-              testing={!smsRequired}
-              phone={address.phone}
-              verified={verified}
-              onVerified={(validFor) =>
-                setProof({
-                  phone: address.phone,
-                  until: Date.now() + validFor * 1000,
-                })
-              }
-            />
-          )}
-          {offline || quoteError || !payments ? (
-            <div className="stack" role="status">
-              <p>
-                {offline || quoteError
-                  ? 'We need to confirm prices and stock before payment. Your bag is saved.'
-                  : 'The store cannot accept payments right now. Your bag is saved.'}
-              </p>
+              {addresses.length > 0 && (
+                <label>
+                  Saved addresses
+                  <select
+                    value={selected}
+                    onChange={(e) => {
+                      const index = Number(e.target.value)
+                      setDelivery({
+                        selected: index,
+                        address: addresses[index] || empty,
+                      })
+                    }}
+                  >
+                    {addresses.map((a, i) => (
+                      <option key={i} value={i}>
+                        {a.name} · {a.street}, {a.city} {a.pin}
+                      </option>
+                    ))}
+                    <option value="-1">New address</option>
+                  </select>
+                </label>
+              )}
+            </DeliveryFields>
+            <details
+              className="gift-note"
+              open={giftOpen}
+              onToggle={(e) => setGiftOpen(e.currentTarget.open)}
+            >
+              <summary>
+                <Gift aria-hidden="true" />
+                {gift ? 'Edit gift message' : 'Add a gift message'}
+                <small>{gift ? gift.length + ' / 500' : 'Optional'}</small>
+                <ChevronDown aria-hidden="true" />
+              </summary>
+              <textarea
+                name="gift"
+                aria-label="Personalised gift message"
+                maxLength={500}
+                value={gift}
+                onChange={(e) => setGift(e.target.value)}
+                placeholder="Write a note for the person receiving your gift…"
+              />
+            </details>
+            {notifications && (
+              <label className="order-updates">
+                <input
+                  name="whatsapp"
+                  type="checkbox"
+                  checked={whatsapp}
+                  onChange={(e) => setWhatsapp(e.target.checked)}
+                />
+                Send order updates to this number on WhatsApp
+              </label>
+            )}
+          </div>
+          <div className="checkout-payment stack">
+            {ready && smsRequired && (
+              <h3>
+                <ShieldCheck aria-hidden="true" />
+                Mobile verification
+              </h3>
+            )}
+            {testMode && payments && (
+              <small>Razorpay test mode · No real money will be charged.</small>
+            )}
+            {ready && !busy && (
+              <PhoneCheck
+                enabled={otp}
+                testing={!smsRequired}
+                phone={address.phone}
+                verified={verified}
+                onVerified={(validFor) =>
+                  setProof({
+                    phone: address.phone,
+                    until: Date.now() + validFor * 1000,
+                  })
+                }
+              />
+            )}
+            {offline || quoteError || !payments ? (
+              <div className="stack" role="status">
+                <p>
+                  {offline || quoteError
+                    ? 'We need to confirm prices and stock before payment. Your bag is saved.'
+                    : 'The store cannot accept payments right now. Your bag is saved.'}
+                </p>
+                <button
+                  type="button"
+                  className="pill checkout-action"
+                  disabled={refreshing}
+                  onClick={reconnect}
+                >
+                  {refreshing ? 'Checking…' : 'Retry checkout'}
+                </button>
+              </div>
+            ) : (
               <button
-                type="button"
+                type="submit"
                 className="pill checkout-action"
-                disabled={refreshing}
-                onClick={reconnect}
+                disabled={!ready || busy || (smsRequired && !verified)}
               >
-                {refreshing ? 'Checking…' : 'Retry checkout'}
+                {busy
+                  ? 'Processing…'
+                  : !quote
+                    ? 'Checking total…'
+                    : 'Proceed to payment · ' + money(quote.total)}
               </button>
-            </div>
-          ) : (
-            <button
-              type="submit"
-              className="pill checkout-action"
-              disabled={!ready || busy || (smsRequired && !verified)}
-            >
-              {busy
-                ? 'Processing…'
-                : !quote
-                  ? 'Checking total…'
-                  : 'Proceed to payment · ' + money(quote.total)}
-            </button>
-          )}
+            )}
+            {note}
+          </div>
         </form>
       )}
-      {note}
+      {stage === 'bag' && note}
     </div>
   )
 }

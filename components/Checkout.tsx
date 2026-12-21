@@ -80,7 +80,9 @@ export function PhoneCheck({
                   ? 'Resend OTP'
                   : 'Generate OTP'}
             </button>
-            <small>+91 {phone}</small>
+            <small>
+              {valid ? '+91 ' + phone : 'Enter your mobile number above.'}
+            </small>
           </div>
           {sent && (
             <div className="row">

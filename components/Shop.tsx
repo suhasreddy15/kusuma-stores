@@ -143,6 +143,7 @@ export default function Shop({
   const bag = useBag(),
     router = useRouter()
   const [panel, open] = useState(''),
+    [bagStage, setBagStage] = useState<'bag' | 'checkout'>('bag'),
     [nav, setNav] = useState(false),
     [category, select] = useState(''),
     [query, search] = useState(''),
@@ -333,6 +334,7 @@ export default function Shop({
   )
   const viewBag = () => {
     setNav(false)
+    setBagStage('bag')
     open('Shopping bag')
   }
   const countLabel = count + (count === 1 ? ' item' : ' items')
@@ -746,7 +748,11 @@ export default function Shop({
         {panel && (
           <Panel
             key={panel}
-            title={panel}
+            title={
+              panel === 'Shopping bag' && bagStage === 'checkout'
+                ? 'Checkout'
+                : panel
+            }
             close={() => open('')}
             shortcut={
               count > 0 && (panel === 'Search' || panel === 'Wishlist') ? (
@@ -765,6 +771,8 @@ export default function Shop({
             {panel === 'Shopping bag' ? (
               <Cart
                 {...{ s, payments, notifications, otp, testMode, offline }}
+                stage={bagStage}
+                step={setBagStage}
                 close={() => open('')}
               />
             ) : panel === 'My account' ? (

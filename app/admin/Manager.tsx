@@ -2,8 +2,10 @@
 import { useState, useEffect } from 'react'
 import { request, message } from '@/lib/client'
 import PasswordField from '@/components/PasswordField'
+import OrderTotals from '@/components/OrderTotals'
 import {
   money,
+  type Address,
   type Order,
   type Product,
   type Store,
@@ -476,6 +478,52 @@ function Collection({
   )
 }
 type Run = (action: string, body: object) => void
+function DeliveryAddress({ address }: { address: Address }) {
+  return (
+    <address className="postal-address">
+      <strong>{address.name}</strong>
+      <span>{address.street}</span>
+      <span>
+        {address.city}, {address.state} – {address.pin}
+      </span>
+      <span>India</span>
+    </address>
+  )
+}
+function Orders({ orders, run }: { orders: Order[]; run: Run }) {
+  const [query, search] = useState('')
+  if (!orders.length) return <p>No orders yet.</p>
+  const term = query.trim().toLowerCase()
+  const phone = term.replace(/\D/g, '')
+  const matches = orders.filter(
+    (o) =>
+      [
+        o.address.name,
+        o.id,
+        o.email,
+        o.address.phone,
+        o.provider,
+        o.payment_id,
+      ].some((value) => value?.toLowerCase().includes(term)) ||
+      (phone.length >= 10 && phone.endsWith(o.address.phone)),
+  )
+  return (
+    <>
+      <input
+        type="search"
+        aria-label="Find an order"
+        className="order-search"
+        placeholder="Search by name, phone, email or order ID"
+        value={query}
+        onChange={(e) => search(e.target.value)}
+      />
+      {!matches.length && <p role="status">No matching orders.</p>}
+      {matches.map((o) => (
+        <Purchase key={o.id} o={o} run={run} />
+      ))}
+    </>
+  )
+}
 function Purchase({ o, run }: { o: Order; run: Run }) {
   const [tracking, set] = useState(o.tracking)
   const next = (
@@ -486,41 +534,94 @@ function Purchase({ o, run }: { o: Order; run: Run }) {
     } as Record<string, string>
   )[o.status]
   return (
-    <details>
+    <details className="purchase">
       <summary>
-        {new Date(o.created).toLocaleDateString('en-IN')} · {o.address.name} ·{' '}
-        {money(o.quote.total)} · {o.status} · {o.payment}
+        <span className="order-who">
+          <strong>{o.address.name}</strong>
+          <small>
+            {new Date(o.created).toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              timeZone: 'Asia/Kolkata',
+            })}{' '}
+            · #{o.id.slice(0, 8)}
+          </small>
+        </span>
+        <span className="order-states">
+          <span>{o.status}</span>
+          <span data-paid={o.payment === 'Paid'}>Payment · {o.payment}</span>
+        </span>
+        <strong>{money(o.quote.total)}</strong>
+        <ChevronDown aria-hidden="true" />
       </summary>
-      <div className="stack mt-4">
-        <p>
-          Order {o.id}
-          <br />
-          {o.provider} {o.payment_id}
-        </p>
-        <p>
-          {o.email} · {Object.values(o.address).join(', ')}
-        </p>
-        {o.quote.items.map((item, i) => (
-          <p key={i}>
-            {item.quantity} × {item.name} / {item.variant} · {money(item.price)}
-          </p>
-        ))}
-        <p>
-          Shipping {money(o.quote.shipping)} · Discount{' '}
-          {money(o.quote.discount)} {o.code}
-        </p>
-        {o.gift && <p>Gift message — {o.gift}</p>}
+      <div className="stack purchase-details">
+        <div className="purchase-columns">
+          <div className="stack">
+            <div className="order-contact">
+              <h3>Contact details</h3>
+              <a href={'tel:+91' + o.address.phone}>+91 {o.address.phone}</a>
+              <a href={'mailto:' + o.email}>{o.email}</a>
+              {o.whatsapp && <small>WhatsApp updates requested</small>}
+            </div>
+            <div>
+              <h3>Delivery address</h3>
+              <DeliveryAddress address={o.address} />
+            </div>
+            {o.gift && (
+              <div>
+                <h3>Gift message</h3>
+                <p className="whitespace-pre-wrap">{o.gift}</p>
+              </div>
+            )}
+          </div>
+          <div className="order-breakdown">
+            <h3>Order summary</h3>
+            {o.quote.items.map((item, i) => (
+              <div className="order-line" key={i}>
+                <span>
+                  {item.name}
+                  <small>
+                    {item.variant} · {item.quantity} × {money(item.price)}
+                  </small>
+                </span>
+                <strong>{money(item.quantity * item.price)}</strong>
+              </div>
+            ))}
+            <OrderTotals quote={o.quote} code={o.code} />
+          </div>
+        </div>
+        <dl className="purchase-ids">
+          <dt>Order ID</dt>
+          <dd>{o.id}</dd>
+          {o.provider && (
+            <>
+              <dt>Razorpay order</dt>
+              <dd>{o.provider}</dd>
+            </>
+          )}
+          {o.payment_id && (
+            <>
+              <dt>Payment ID</dt>
+              <dd>{o.payment_id}</dd>
+            </>
+          )}
+        </dl>
         {o.tracking && (
           <a className="underline" href={o.tracking}>
             Track parcel
           </a>
         )}
         {next === 'Shipped' && (
-          <input
-            value={tracking}
-            onChange={(e) => set(e.target.value)}
-            placeholder="https://… tracking link"
-          />
+          <label>
+            Tracking link
+            <input
+              type="url"
+              value={tracking}
+              onChange={(e) => set(e.target.value)}
+              placeholder="https://…"
+            />
+          </label>
         )}
         <div className="row">
           {next && (
@@ -1008,10 +1109,7 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
               />
             </>
           )}
-          {tab === 'Orders' &&
-            (data.orders.length
-              ? data.orders.map((o) => <Purchase key={o.id} o={o} run={run} />)
-              : 'No orders yet.')}
+          {tab === 'Orders' && <Orders orders={data.orders} run={run} />}
           {tab === 'Customers' && (
             <>
               {data.customers.map((c) => (
@@ -1019,9 +1117,16 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
                   <summary>
                     {c.name} · {c.email}
                   </summary>
-                  {c.addresses.map((a, i) => (
-                    <p key={i}>{Object.values(a).join(', ')}</p>
-                  ))}
+                  {c.addresses.length > 0 && (
+                    <div className="summary-pair my-4">
+                      {c.addresses.map((a, i) => (
+                        <section key={i}>
+                          <DeliveryAddress address={a} />
+                          <a href={'tel:+91' + a.phone}>+91 {a.phone}</a>
+                        </section>
+                      ))}
+                    </div>
+                  )}
                   {data.orders
                     .filter((o) => o.customer === c.id)
                     .map((o) => (

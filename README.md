@@ -73,6 +73,8 @@ Order events queue delivery after the response. If a provider is unconfigured, q
 
 ## Checks
 
+For checkout and admin order layout checks, stop the development server and run `node --import tsx scripts/check-orders.cjs` with Chrome installed. It starts a local server with an in-memory catalogue and sample order, intercepts OTP requests in the browser and blocks payment requests. Desktop and mobile screenshots go in `.local/`.
+
 `npm test` uses isolated PostgreSQL to exercise validation, discounts, shipping, concurrent stock reservation, expiry, payment replay, wrong signatures, refunds, fulfilment transitions, OTP verification and replay, provider response checks and catalogue fallback. It uses isolated provider responses and never contacts a gateway. After building, run `node scripts/check-production.cjs` to check the homepage, shop and product route without a database. With the local preview running on 3100 and Chrome installed, use `node scripts/compare.cjs` for screenshots at seven widths and `node scripts/smoke.cjs` for browser and API checks against the unmodified starter catalogue. Set `KUSUMA_PORT=3000` for an existing localhost development server. The browser smoke check assumes MSG91 is unset and signs in with the local admin password, uploads and deletes its own test image and verifies that an outdated catalogue version cannot be saved. With local Razorpay test settings it also checks the receipt animation with browser-only test responses. This never starts a provider order. Screenshots and development state are ignored by Git.
 
 

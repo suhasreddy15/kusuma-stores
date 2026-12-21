@@ -89,6 +89,7 @@ assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
     await page.getByText('Delivery within India').waitFor()
     assert((await page.locator('dialog input:invalid').count()) > 0)
     await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('dialog .gift-note summary').click()
     for (const [name, value] of Object.entries({
       name: 'Test Customer',
       phone: '9000000000',
