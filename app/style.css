@@ -13,6 +13,10 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: 1rem;
 }
+/* A class added to the document must not hide the entire storefront. */
+html.hidden {
+  display: block;
+}
 body {
   color: var(--ink);
   background: var(--paper);
@@ -258,12 +262,13 @@ nav {
 }
 .phone-check input {
   display: block;
-}
-.phone-check .row input {
-  width: 100%;
+  font-size: 16px;
   min-width: 0;
 }
-.phone-check .verified {
+.phone-check .mismatch {
+  color: #a31735;
+}
+.phone-check .matched {
   color: #36592b;
   font-weight: 600;
 }
@@ -1144,6 +1149,7 @@ dialog:has(.checkout-layout) .panel {
   clear: both;
 }
 .delivery-fields legend,
+.checkout-summary h3[data-title],
 .checkout-layout h3:not(.bag-totals h3) {
   display: flex;
   align-items: center;
@@ -1176,11 +1182,13 @@ dialog:has(.checkout-layout) .panel {
   min-height: 60px;
 }
 .delivery-fields :is(input, select, textarea):focus,
+.phone-check input:focus,
 .gift-note textarea:focus {
   outline: 2px solid #9b4565;
   outline-offset: 1px;
 }
-.delivery-fields input[aria-invalid='true'] {
+.delivery-fields input[aria-invalid='true'],
+.phone-check input[aria-invalid='true'] {
   border-color: #b42642;
 }
 .delivery-fields small {

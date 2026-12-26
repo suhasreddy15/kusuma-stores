@@ -48,6 +48,7 @@ export type Order = {
   tracking: string
   created: string
   payment_id: string
+  refund_id?: string | null
   provider: string
   customer: string
   whatsapp: boolean

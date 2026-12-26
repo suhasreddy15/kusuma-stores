@@ -11,7 +11,7 @@ export const emptyAddress: Address = {
   pin: '',
 }
 
-function mobileNumber(input: string) {
+export function mobileNumber(input: string) {
   const digits = input.replace(/\D/g, '')
   if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2)
   if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1)

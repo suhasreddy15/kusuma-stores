@@ -34,6 +34,57 @@ test('Supabase setup preserves store edits and keeps all nine commerce tables pr
   assert.deepEqual(bucket.rows, [{ id: 'kusuma', public: true }])
 })
 
+test('admin includes pending and confirmed registrations without exposing Auth fields or duplicating profiles', async (t) => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://auth.example.invalid'
+  const { customerDirectory } = await import('../lib/admin')
+  const { embedded } = await import('../lib/db')
+  const db = await embedded()
+  const pending = randomUUID(),
+    confirmed = randomUUID()
+  await db.query('create schema auth')
+  await db.query(`create table auth.users (
+    id uuid primary key, email text, email_confirmed_at timestamptz,
+    created_at timestamptz default now(), deleted_at timestamptz,
+    is_anonymous boolean default false, raw_app_meta_data jsonb, encrypted_password text
+  )`)
+  await db.query(
+    `insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
+    values ($1,'pending@example.invalid',null,'{"provider":"email"}'),
+    ($2,'confirmed@example.invalid',now(),'{"provider":"google"}')`,
+    [pending, confirmed],
+  )
+  const directory = await customerDirectory(db.query)
+  assert(directory.registrationsAvailable)
+  assert.equal(directory.customers.length, 2)
+  assert.equal(
+    directory.customers.find((c) => c.id === pending)?.verification,
+    'Awaiting confirmation',
+  )
+  assert.equal(
+    directory.customers.find((c) => c.id === confirmed)?.provider,
+    'Google',
+  )
+  assert(
+    directory.customers.every(
+      (c) => !('encrypted_password' in c) && !('raw_app_meta_data' in c),
+    ),
+  )
+  await db.query(
+    "insert into boutique.profiles(id,email,name) values($1,'confirmed@example.invalid','Customer')",
+    [confirmed],
+  )
+  await db.query('update auth.users set email_confirmed_at=now() where id=$1', [
+    pending,
+  ])
+  const updated = await customerDirectory(db.query)
+  assert.equal(updated.customers.length, 2)
+  assert.equal(
+    updated.customers.find((c) => c.id === confirmed)?.name,
+    'Customer',
+  )
+  assert(updated.customers.every((c) => c.verification === 'Email confirmed'))
+})
+
 test('verified customers see only their own addresses and orders and can review a delivery once', async (t) => {
   const origin = 'https://store.example.invalid'
   const project = 'https://auth.example.invalid'
@@ -90,7 +141,7 @@ test('verified customers see only their own addresses and orders and can review 
     pin: '576101',
   }
   const profile = { name: 'Person', addresses: [address] }
-  assert.equal((await post('profile', 'pending', profile)).status, 400)
+  assert.equal((await post('profile', 'pending', profile)).status, 401)
   assert.equal((await post('profile', 'owner', profile)).status, 200)
   const review = { product: 'tulip', rating: 5, body: 'Lovely' }
   assert.equal((await post('review', 'owner', review)).status, 400)

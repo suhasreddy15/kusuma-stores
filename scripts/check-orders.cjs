@@ -18,9 +18,7 @@ Object.assign(process.env, {
   SUPABASE_SECRET_KEY: '',
   RAZORPAY_KEY_ID: 'rzp_test_fixture',
   RAZORPAY_KEY_SECRET: 'fixture',
-  RAZORPAY_WEBHOOK_SECRET: 'fixture',
-  MSG91_AUTH_KEY: 'fixture',
-  MSG91_TEMPLATE_ID: 'fixture',
+  RAZORPAY_WEBHOOK_SECRET: 'fixture-webhook',
   WHATSAPP_TOKEN: 'fixture',
   WHATSAPP_PHONE_ID: 'fixture',
   WHATSAPP_VERSION: 'fixture',
@@ -75,17 +73,19 @@ async function check() {
       reducedMotion: 'reduce',
     })
     page.setDefaultTimeout(12000)
+    page.setDefaultNavigationTimeout(45000)
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const button = (name) =>
       page.getByRole('button', { name, exact: true }).first()
     const field = (name) => page.locator('dialog [name=' + name + ']')
-    await page.route('**/api/otp-send', (route) =>
-      route.fulfill({ json: { ok: true } }),
-    )
-    await page.route('**/api/otp-verify', (route) =>
-      route.fulfill({ json: { validFor: 900 } }),
-    )
+    page.on('request', (request) => {
+      if (
+        request.url().includes('/api/otp-') ||
+        request.url().includes('msg91.com')
+      )
+        errors.push('Unexpected SMS request')
+    })
     await page.route('**/api/checkout', (route) => route.abort())
     await page.route('https://checkout.razorpay.com/**', (route) =>
       route.abort(),
@@ -95,7 +95,11 @@ async function check() {
     await button('Add to Cart').click()
     await button('Open shopping bag, 2 items').click()
     await button('Checkout').click()
-    await button('Generate OTP').waitFor()
+    await field('confirmPhone').waitFor()
+    assert.equal(
+      await page.getByText(/cash on delivery|generate otp/i).count(),
+      0,
+    )
     const pay = page.getByRole('button', { name: /Proceed to payment/ })
     assert(await pay.isDisabled())
     await field('phone').fill('99')
@@ -113,6 +117,12 @@ async function check() {
       await field(name).fill(value)
     }
     assert.equal(await field('phone').inputValue(), address.phone)
+    await field('confirmPhone').fill('9000000001')
+    await page.getByText(/Mobile numbers do not match/).waitFor()
+    assert(await pay.isDisabled())
+    await field('confirmPhone').fill('+91 90000 00000')
+    await page.getByText('Mobile numbers match.').waitFor()
+    assert(await pay.isEnabled())
     assert(
       await page
         .locator('.checkout-layout')
@@ -147,13 +157,13 @@ async function check() {
     assert.equal(await field('gift').inputValue(), gift)
     for (const [key, value] of Object.entries({ ...address, email }))
       assert.equal(await field(key).inputValue(), value)
-    await button('Generate OTP').click()
-    await page.getByPlaceholder('6-digit code').fill('123456')
-    await button('Verify OTP').click()
-    await page.getByText('Mobile verified').waitFor()
+    await field('confirmPhone').waitFor()
+    assert.equal(await field('confirmPhone').inputValue(), address.phone)
     assert(await pay.isEnabled())
+    await pay.scrollIntoViewIfNeeded()
     await capture(390, 'checkout-verification')
     await field('phone').fill('9000000001')
+    assert.equal(await field('confirmPhone').inputValue(), '')
     assert(await pay.isDisabled())
     await page
       .locator('dialog')
@@ -176,11 +186,27 @@ async function check() {
     assert.equal(await page.locator('.bag-totals strong').textContent(), total)
     await button('Show fewer items').click()
     await capture(320)
+    // A connected store missing a provider should never prompt for a retry.
+    process.env.RAZORPAY_WEBHOOK_SECRET = ''
+    await page.reload({ waitUntil: 'networkidle' })
+    await button('Open shopping bag, 5 items').click()
+    await button('Checkout').click()
+    await button('Contact Kusuma').waitFor()
+    assert.equal(await button('Retry checkout').count(), 0)
+    assert.equal(await field('phone').count(), 0)
+    assert.equal(await pay.count(), 0)
+    assert.equal(await page.getByText('RAZORPAY_WEBHOOK_SECRET').count(), 0)
+    await capture(390, 'checkout-paused')
+    await button('Contact Kusuma').click()
+    await button('Send enquiry').waitFor()
+    await button('Close').click()
+    await button('Open shopping bag, 5 items').waitFor()
     await page.goto(origin + '/admin', { waitUntil: 'networkidle' })
     await page.fill('[name=password]', process.env.ADMIN_PASSWORD)
     await button('Sign in').click()
     await page.locator('.admin-menu').waitFor()
     await page.waitForLoadState('networkidle')
+    await page.getByText('RAZORPAY_WEBHOOK_SECRET', { exact: true }).waitFor()
     await page.locator('.admin-menu').click()
     await button('Orders').click()
     const search = page.getByLabel('Find an order')

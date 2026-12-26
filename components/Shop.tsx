@@ -123,7 +123,6 @@ type Props = {
   page: string
   id?: string
   payments: boolean
-  otp: boolean
   testMode: boolean
   offline: boolean
   notifications: boolean
@@ -134,7 +133,6 @@ export default function Shop({
   page,
   id,
   payments,
-  otp,
   testMode,
   offline,
   notifications,
@@ -770,16 +768,17 @@ export default function Shop({
             {(panel === 'Wishlist' || panel === 'Search') && toast}
             {panel === 'Shopping bag' ? (
               <Cart
-                {...{ s, payments, notifications, otp, testMode, offline }}
+                {...{ s, payments, notifications, testMode, offline }}
                 stage={bagStage}
                 step={setBagStage}
+                openContact={() => open('Contact')}
                 close={() => open('')}
               />
             ) : panel === 'My account' ? (
               offline ? (
                 <p>Account access is temporarily unavailable.</p>
               ) : (
-                <Account />
+                <Account viewBag={viewBag} close={() => open('')} />
               )
             ) : panel === 'Search' ? (
               catalogue()

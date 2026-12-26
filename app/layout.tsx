@@ -11,9 +11,9 @@ export const metadata: Metadata = {
     'Shop handmade crochet flowers, personalised bouquets, keepsakes and gifts from Kusuma.',
 }
 export default function Layout({ children }: { children: React.ReactNode }) {
-  // Browser extensions can leave an empty class on <html> before hydration.
+  // Browser tools can change root attributes before React attaches.
   return (
-    <html lang="en-IN" className="" data-scroll-behavior="smooth">
+    <html lang="en-IN" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body>{children}</body>
     </html>
   )

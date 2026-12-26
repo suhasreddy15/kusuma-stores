@@ -1,4 +1,10 @@
-import { createHmac, timingSafeEqual, createHash } from 'node:crypto'
+import {
+  createHmac,
+  timingSafeEqual,
+  createHash,
+  randomBytes,
+} from 'node:crypto'
+import { isIP } from 'node:net'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 import { Problem } from './model'
@@ -13,43 +19,79 @@ function hash(v: string) {
 export function same(a: string, b: string) {
   return timingSafeEqual(hash(a), hash(b))
 }
-const cookieName = 'kusuma-admin'
+const secure = process.env.NODE_ENV === 'production'
+const cookieName = secure ? '__Host-kusuma-admin' : 'kusuma-admin'
+const lifetime = 8 * 3600
+
+// Reuse the existing expiring key store. The prefix separates sessions from
+// rate counters. Only the random token goes to the browser, never the digest.
+function sessionBucket(token: string | undefined) {
+  const key = process.env.ADMIN_PASSWORD
+  if (!key || key.length < 16 || !token || !/^[a-f0-9]{64}$/.test(token))
+    return null
+  return 'admin:' + sign(token, key)
+}
 export async function admin() {
-  const password = process.env.ADMIN_PASSWORD
-  const [stamp, sig] = (await cookies()).get(cookieName)?.value.split('.') || []
-  return !!(
-    password &&
-    sig &&
-    Number(stamp) > Date.now() &&
-    same(sign('admin:' + stamp, password), sig)
+  const bucket = sessionBucket((await cookies()).get(cookieName)?.value)
+  if (!bucket) return false
+  const { query } = await database()
+  const rows = await query(
+    'select 1 from boutique.limits where bucket=$1 and expires>now()',
+    [bucket],
   )
+  return rows.length === 1
 }
 export async function login(password: string) {
   const key = process.env.ADMIN_PASSWORD
-  if (!key || key.length < 16)
-    throw new Problem('Configure ADMIN_PASSWORD with at least 16 characters.')
-  if (!same(password, key)) throw new Problem('Invalid password.')
-  const stamp = String(Date.now() + 8 * 3600000)
-  ;(await cookies()).set(
-    cookieName,
-    stamp + '.' + sign('admin:' + stamp, key),
-    {
-      secure: process.env.NODE_ENV === 'production',
-      httpOnly: true,
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 28800,
-    },
-  )
+  if (!key || key.length < 16 || !same(password, key))
+    throw new AuthError('Sign-in failed. Check your password.')
+  const jar = await cookies()
+  const previous = sessionBucket(jar.get(cookieName)?.value)
+  const token = randomBytes(32).toString('hex')
+  const db = await database()
+  await db.transaction(async (q) => {
+    if (previous)
+      await q('delete from boutique.limits where bucket=$1', [previous])
+    await q(
+      'insert into boutique.limits(bucket,attempts,expires) values($1,0,now()+make_interval(secs => $2))',
+      [sessionBucket(token), lifetime],
+    )
+  })
+  jar.set(cookieName, token, {
+    secure,
+    httpOnly: true,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: lifetime,
+  })
 }
 export async function logout() {
-  ;(await cookies()).delete(cookieName)
+  const jar = await cookies()
+  const bucket = sessionBucket(jar.get(cookieName)?.value)
+  if (bucket) {
+    const { query } = await database()
+    await query('delete from boutique.limits where bucket=$1', [bucket])
+  }
+  jar.set(cookieName, '', {
+    secure,
+    httpOnly: true,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: 0,
+  })
 }
+export class AuthError extends Problem {}
+export class RateLimitError extends Problem {}
 export async function limit(req: Request, action: string, max: number) {
-  const ip =
-    req.headers.get('x-real-ip') ||
-    req.headers.get('x-forwarded-for')?.split(',')[0] ||
-    'local'
+  const address =
+    process.env.VERCEL === '1'
+      ? req.headers.get('x-vercel-forwarded-for') ||
+        req.headers.get('x-forwarded-for')
+      : process.env.TRUST_PROXY === '1'
+        ? req.headers.get('x-real-ip')
+        : null
+  const value = address?.split(',')[0].trim()
+  const ip = value && isIP(value) ? value : 'local'
   await limitBucket(ip + ':' + action, max)
 }
 export async function limitBucket(
@@ -65,26 +107,26 @@ expires=case when l.expires<now() then excluded.expires else l.expires end retur
     [hash(identity).toString('hex'), seconds],
   )
   if (row.attempts > max)
-    throw new Problem(
-      seconds === 60
-        ? 'Please wait a minute before requesting a new OTP.'
-        : 'Too many requests. Please try again in 10 minutes.',
+    throw new RateLimitError(
+      'Too many requests. Please try again in 10 minutes.',
     )
 }
 export async function user(req: Request) {
-  const token = req.headers.get('authorization')?.replace(/^Bearer /, '')
+  const token = req.headers
+    .get('authorization')
+    ?.match(/^Bearer (\S{1,8192})$/i)?.[1]
   const key =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!token || !supabaseUrl || !key)
-    throw new Problem('Please sign in to continue.')
+    throw new AuthError('Please sign in to continue.')
   const {
     data: { user },
   } = await createClient(supabaseUrl, key, {
     auth: { persistSession: false },
   }).auth.getUser(token)
   if (!user?.email || !user.email_confirmed_at)
-    throw new Problem('Please verify your email and sign in again.')
+    throw new AuthError('Please verify your email and sign in again.')
   const { query } = await database()
   await query(
     'insert into boutique.profiles(id,email,name) values($1,$2,$3) on conflict(id) do update set email=excluded.email',

@@ -1,4 +1,12 @@
-import { database, local, readStore, writeStore } from './db'
+import {
+  database,
+  local,
+  missingCheckoutSettings,
+  readStore,
+  testMode,
+  writeStore,
+  type Query,
+} from './db'
 import { mkdir, writeFile, readdir, unlink } from 'node:fs/promises'
 import { catalog, link } from './schema'
 import { Order, Problem } from './model'
@@ -8,12 +16,44 @@ import sharp from 'sharp'
 import { createClient } from '@supabase/supabase-js'
 import { supabaseUrl as url } from './supabase-url'
 import { randomUUID } from 'node:crypto'
+import { readBody } from './request'
+
+// Registrations exist in Supabase before the customer's first store visit.
+// Join only by user ID. A matching email must never grant access to an order.
+export async function customerDirectory(q: Query) {
+  if (url && !local()) {
+    try {
+      const customers = await q(`
+        select coalesce(u.id,p.id) as id, coalesce(u.email,p.email) as email,
+          coalesce(nullif(p.name,''),split_part(u.email,'@',1),'Customer') as name,
+          coalesce(p.addresses,'[]'::jsonb) as addresses,
+          coalesce(u.created_at,p.created) as created,
+          case when u.id is null then 'Profile only'
+               when u.email_confirmed_at is null then 'Awaiting confirmation'
+               else 'Email confirmed' end as verification,
+          case when u.raw_app_meta_data->>'provider'='google' then 'Google'
+               when u.id is not null then 'Email' end as provider
+        from auth.users u full join boutique.profiles p on p.id=u.id
+        where u.id is null or (u.deleted_at is null and u.email is not null
+          and u.is_anonymous is not true)
+        order by coalesce(u.created_at,p.created) desc`)
+      return { customers, registrationsAvailable: true }
+    } catch {
+      console.warn(
+        'Registration directory unavailable. Showing store profiles only.',
+      )
+    }
+  }
+  const customers = await q(`select id,email,name,addresses,created,
+    'Profile only' as verification from boutique.profiles order by created desc`)
+  return { customers, registrationsAvailable: false }
+}
 export async function dashboard() {
   const { query: q } = await database()
   const [
     { version, content },
     orders,
-    customers,
+    directory,
     reviews,
     enquiries,
     subscriptions,
@@ -21,7 +61,7 @@ export async function dashboard() {
   ] = await Promise.all([
     readStore(q),
     q<Order>('select * from boutique.orders order by created desc'),
-    q('select * from boutique.profiles order by created desc'),
+    customerDirectory(q),
     q('select * from boutique.reviews order by created desc'),
     q('select * from boutique.enquiries order by created desc'),
     q('select * from boutique.subscriptions order by created desc'),
@@ -29,10 +69,11 @@ export async function dashboard() {
   ])
   return {
     localPreview: local(),
+    checkout: { missing: missingCheckoutSettings(), testMode: testMode() },
     version,
     content,
     orders,
-    customers,
+    ...directory,
     reviews,
     enquiries,
     subscriptions,
@@ -103,17 +144,39 @@ export async function manage(action: string, body: unknown) {
   else if (action !== 'dashboard') throw new Problem('Unknown operation.')
   return dashboard()
 }
-export async function upload(req: Request) {
-  const secret =
-    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
-  const file = (await req.formData()).get('image')
-  if (!(file instanceof File) || file.size > 4000000)
+export async function prepareImage(req: Request) {
+  const type = req.headers.get('content-type') || ''
+  if (!/^multipart\/form-data\s*;/i.test(type))
+    throw new Problem('Choose an image to upload.')
+  const payload = await readBody(req, 4100000)
+  const data = await new Response(new Uint8Array(payload), {
+    headers: { 'content-type': type },
+  })
+    .formData()
+    .catch(() => null)
+  const file = data?.get('image')
+  if (
+    !(file instanceof File) ||
+    !file.size ||
+    file.size > 4000000 ||
+    data?.getAll('image').length !== 1
+  )
     throw new Problem('Choose an image below 4 MB.')
   const img = sharp(Buffer.from(await file.arrayBuffer()), {
     limitInputPixels: 25000000,
   })
   const meta = await img.metadata().catch(() => null)
-  if (!meta || !['png', 'jpeg', 'webp', 'avif', 'heif'].includes(meta.format))
+  const format =
+    meta?.format === 'heif' && meta.compression === 'av1'
+      ? 'avif'
+      : meta?.format
+  if (
+    !meta ||
+    !format ||
+    !['png', 'jpeg', 'webp', 'avif'].includes(format) ||
+    file.type !== 'image/' + format ||
+    (meta.pages ?? 1) > 1
+  )
     throw new Problem('Choose a valid PNG, JPEG, AVIF or WebP.')
   const bytes = await img
     .rotate()
@@ -125,6 +188,17 @@ export async function upload(req: Request) {
     })
     .webp({ quality: 90 })
     .toBuffer()
+    .catch(() => null)
+  if (!bytes || bytes.length > 5242880)
+    throw new Problem(
+      'Could not convert this image. Try a smaller, undamaged file.',
+    )
+  return bytes
+}
+export async function upload(req: Request) {
+  const secret =
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  const bytes = await prepareImage(req)
   if (local()) {
     const filename = randomUUID() + '.webp'
     await mkdir('.local/uploads', { recursive: true })

@@ -4,9 +4,21 @@ const publicKey =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 export const auth =
-  supabaseUrl && publicKey
-    ? createClient(supabaseUrl, publicKey).auth
-    : null
+  supabaseUrl && publicKey ? createClient(supabaseUrl, publicKey).auth : null
+
+export async function googleSignInAvailable(signal: AbortSignal) {
+  if (!supabaseUrl || !publicKey) return false
+  try {
+    const response = await fetch(supabaseUrl + '/auth/v1/settings', {
+      headers: { apikey: publicKey },
+      redirect: 'error',
+      signal,
+    })
+    return response.ok && (await response.json()).external?.google === true
+  } catch {
+    return false
+  }
+}
 export async function request<T = unknown>(
   action: string,
   body: unknown = {},

@@ -1,5 +1,15 @@
 import { z } from 'zod'
-import { admin, limit, login, logout, same, user } from '@/lib/security'
+import {
+  admin,
+  limit,
+  login,
+  logout,
+  same,
+  user,
+  AuthError,
+  RateLimitError,
+} from '@/lib/security'
+import { BodyTooLarge, readBody, sameOrigin } from '@/lib/request'
 import { manage, upload, media } from '@/lib/admin'
 import { database, readStore } from '@/lib/db'
 import { calculate, Problem } from '@/lib/model'
@@ -7,20 +17,53 @@ import * as schema from '@/lib/schema'
 import {
   maintain,
   place,
+  paymentStatus,
   verify,
   webhook,
   deliverNotifications,
 } from '@/lib/orders'
-import { sendOtp, verifyOtp } from '@/lib/phone'
 import { after } from 'next/server'
 function deliverAfterResponse() {
   after(async () => {
-    await deliverNotifications()
+    await deliverNotifications().catch(() =>
+      console.error('Notification processing unavailable'),
+    )
   })
 }
 type Context = { params: Promise<{ action: string }> }
 const json = (data: unknown, status = 200) =>
-  Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+  Response.json(data, {
+    status,
+    headers: {
+      'Cache-Control': 'private, no-store',
+      ...(status === 429 ? { 'Retry-After': '600' } : {}),
+    },
+  })
+const protectedActions = new Set([
+  'dashboard',
+  'save',
+  'moderate',
+  'order',
+  'refund',
+  'resolve',
+  'retry',
+  'media',
+  'upload',
+])
+const storeActions = new Set([
+  'login',
+  'logout',
+  'track',
+  'subscribe',
+  'enquiry',
+  'account',
+  'profile',
+  'review',
+  'quote',
+  'checkout',
+  'verify',
+  'payment-status',
+])
 export async function GET(req: Request, ctx: Context) {
   const key = process.env.CRON_SECRET
   if (
@@ -38,58 +81,44 @@ export async function GET(req: Request, ctx: Context) {
 export async function POST(req: Request, ctx: Context) {
   try {
     const { action } = await ctx.params
-    if (
-      Number(req.headers.get('content-length')) >
-      (action === 'upload' ? 4100000 : 3000000)
-    )
-      return json({ error: 'Request too large' }, 413)
     if (action === 'webhook') {
       await webhook(
-        await req.text(),
+        (await readBody(req, 3000000)).toString('utf8'),
         req.headers.get('x-razorpay-signature') || '',
       )
       deliverAfterResponse()
       return json({ ok: true })
     }
-    const origin =
-      process.env.SITE_URL?.replace(/\/$/, '') ||
-      (process.env.NODE_ENV === 'development'
-        ? 'http://' + req.headers.get('host')
-        : process.env.VERCEL
-          ? 'https://' + req.headers.get('host')
-          : new URL(req.url).origin)
-    if (req.headers.get('origin') !== origin)
-      return json({ error: 'Invalid origin' }, 403)
+    if (!sameOrigin(req)) return json({ error: 'Invalid origin' }, 403)
+    const restricted = protectedActions.has(action)
+    if (!restricted && !storeActions.has(action))
+      return json({ error: 'Not found' }, 404)
+    if (restricted && !(await admin()))
+      return json({ error: 'Your session ended. Sign in again.' }, 401)
     if (action === 'upload') {
-      if (!(await admin())) return json({ error: 'Sign in again.' }, 401)
+      await limit(req, action, 100)
       return json(await upload(req))
     }
-    if (!req.headers.get('content-type')?.startsWith('application/json'))
+    if (
+      req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !==
+      'application/json'
+    )
       return json({ error: 'Expected JSON' }, 415)
-    const body = await req.json()
+    const body = JSON.parse(
+      (await readBody(req, action === 'save' ? 3000000 : 65536)).toString(
+        'utf8',
+      ),
+    )
     if (action === 'login') {
       await limit(req, action, 8)
       await login(
         z.object({ password: z.string().max(1024) }).parse(body).password,
       )
     } else if (action === 'logout') await logout()
-    else if (
-      [
-        'dashboard',
-        'save',
-        'moderate',
-        'order',
-        'refund',
-        'resolve',
-        'retry',
-        'media',
-      ].includes(action)
-    ) {
-      if (!(await admin()))
-        return json({ error: 'Your session ended. Sign in again.' }, 401)
+    else if (restricted) {
       if (action === 'media') return json(await media(body))
       const updated = await manage(action, body)
-      if (action === 'order') deliverAfterResponse()
+      if (action === 'order' || action === 'refund') deliverAfterResponse()
       return json(updated)
     } else {
       await limit(
@@ -101,27 +130,14 @@ export async function POST(req: Request, ctx: Context) {
                 'subscribe',
                 'checkout',
                 'enquiry',
-                'otp-send',
-                'otp-verify',
+                'track',
+                'payment-status',
               ].includes(action)
             ? 10
             : 60,
       )
       const { query: q } = await database()
       switch (action) {
-        case 'otp-send': {
-          await sendOtp(schema.address.shape.phone.parse(body?.phone))
-          break
-        }
-        case 'otp-verify': {
-          const { phone, code } = z
-            .object({
-              phone: schema.address.shape.phone,
-              code: z.string().regex(/^\d{6}$/),
-            })
-            .parse(body)
-          return json(await verifyOtp(phone, code))
-        }
         case 'track': {
           const { id, email } = z
             .object({ id: z.uuid(), email: schema.email })
@@ -192,19 +208,26 @@ on conflict do nothing returning id`,
           const { lines, code } = schema.quote.parse(body)
           return json(calculate((await readStore(q)).content, lines, code))
         }
-        case 'checkout':
-          return json(
-            await place(
-              schema.checkout.parse(body),
-              req.headers.has('authorization') ? await user(req) : null,
-            ),
+        case 'payment-status': {
+          const result = await paymentStatus(z.uuidv4().parse(body?.attemptId))
+          if (result.state === 'confirmed') deliverAfterResponse()
+          return json(result)
+        }
+        case 'checkout': {
+          const result = await place(
+            schema.checkout.parse(body),
+            req.headers.has('authorization') ? await user(req) : null,
+            z.uuidv4().parse(body?.attemptId),
           )
+          if (result.state === 'confirmed') deliverAfterResponse()
+          return json(result)
+        }
         case 'verify': {
           const v = z
             .object({
               id: z.uuid(),
               razorpay_payment_id: z.string().regex(/^pay_[a-zA-Z0-9]+$/),
-              razorpay_signature: z.string(),
+              razorpay_signature: z.string().max(128),
             })
             .parse(body)
           await verify(v.id, v.razorpay_payment_id, v.razorpay_signature)
@@ -223,6 +246,9 @@ on conflict do nothing returning id`,
     }
     if (e instanceof SyntaxError)
       return json({ error: 'Invalid request.' }, 400)
+    if (e instanceof BodyTooLarge) return json({ error: e.message }, 413)
+    if (e instanceof AuthError) return json({ error: e.message }, 401)
+    if (e instanceof RateLimitError) return json({ error: e.message }, 429)
     if (e instanceof Problem) return json({ error: e.message }, 400)
     console.error(
       'Store request failed',

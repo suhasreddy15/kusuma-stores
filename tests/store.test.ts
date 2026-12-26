@@ -15,6 +15,7 @@ import {
 import { sign } from '../lib/security'
 const lines = [{ id: 'tulip', variant: 'Standard', quantity: 1 }]
 const input = checkout.parse({
+  confirmPhone: '9000000000',
   lines,
   code: '',
   total: 778,
@@ -53,8 +54,11 @@ test('validates catalog and rejects unsafe links, invalid quantity and unpublish
     false,
   )
   assert.equal(
-    checkout.safeParse({ ...input, lines: [{ ...lines[0], quantity: -1 }] })
-      .success,
+    checkout.safeParse({
+      ...input,
+      confirmPhone: input.address.phone,
+      lines: [{ ...lines[0], quantity: -1 }],
+    }).success,
     false,
   )
   store.products[0].published = false

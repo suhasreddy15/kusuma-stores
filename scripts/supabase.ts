@@ -62,9 +62,11 @@ async function storageCheck(url: string) {
     )
       return
     check(
-      !data?.allowed_mime_types ||
-        data.allowed_mime_types.includes('image/webp'),
-      'WebP uploads allowed',
+      data?.allowed_mime_types?.length === 1 &&
+        data.allowed_mime_types[0] === 'image/webp' &&
+        Number(data.file_size_limit) > 0 &&
+        Number(data.file_size_limit) <= 5242880,
+      'Catalogue media restricted to WebP up to 5 MiB',
     )
     const files = await storage.from('kusuma').list('', { limit: 1 })
     check(!files.error, 'Server can list product media')
@@ -115,7 +117,7 @@ async function dbCheck() {
             and has_schema_privilege(r.oid,n.oid,'USAGE')
             and has_table_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE')) as exposed
         from pg_class c join pg_namespace n on c.relnamespace=n.oid
-        where n.nspname='boutique' and relkind='r'`)
+        where n.nspname='boutique' and relkind in ('r','p')`)
       const required = [
         'store',
         'profiles',
@@ -148,6 +150,33 @@ async function dbCheck() {
         )
       )
         throw Error('access')
+      if (!setup) {
+        const [access] = await q(`
+          select
+            (select count(*) from storage.buckets) as buckets,
+            (select count(*) from pg_policies where schemaname='storage'
+              and tablename in ('objects','buckets') and permissive='PERMISSIVE'
+              and roles && array['public','anon','authenticated']::name[]) as client_policies,
+            (select bool_and(relrowsecurity) from pg_class where relnamespace='storage'::regnamespace
+              and relname in ('objects','buckets')) as storage_rls,
+            (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+              where n.nspname='public' and c.relkind in ('r','p','v','m','f')
+              and exists(select 1 from pg_roles r where r.rolname in ('anon','authenticated')
+                and has_schema_privilege(r.oid,n.oid,'USAGE')
+                and has_table_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE'))) as public_relations`)
+        check(
+          Number(access.buckets) === 1,
+          'Only the expected store bucket is configured',
+        )
+        check(
+          access.storage_rls && Number(access.client_policies) === 0,
+          'Storage tables have RLS and no direct public or customer policies',
+        )
+        check(
+          Number(access.public_relations) === 0,
+          'No additional public-schema tables or views with client grants',
+        )
+      }
       const { content } = await readStore(q)
       if (
         !check(
@@ -195,6 +224,7 @@ async function main() {
   if (!env.CRON_SECRET) console.warn('Scheduled maintenance needs CRON_SECRET.')
   if (
     !env.RAZORPAY_WEBHOOK_SECRET?.trim() ||
+    env.RAZORPAY_WEBHOOK_SECRET === env.RAZORPAY_KEY_SECRET ||
     /^https?:\/\//i.test(env.RAZORPAY_WEBHOOK_SECRET.trim())
   )
     console.warn(

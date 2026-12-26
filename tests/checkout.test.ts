@@ -1,15 +1,44 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { embedded, readPublic } from '../lib/db'
+import {
+  canPay,
+  embedded,
+  missingCheckoutSettings,
+  readPublic,
+} from '../lib/db'
 import { calculate } from '../lib/model'
-import { limitBucket, sign } from '../lib/security'
-import { consumePhone, sendOtp, verifyOtp } from '../lib/phone'
+import { sign } from '../lib/security'
 import { lockOrder, place, verify, webhook } from '../lib/orders'
 import { checkout } from '../lib/schema'
 
 const shared = globalThis as typeof globalThis & {
   kusumaDB?: ReturnType<typeof embedded>
 }
+test('hosted checkout reports missing settings without exposing any values', (t) => {
+  const original = process.env
+  process.env = {
+    ...original,
+    LOCAL_DATABASE: '0',
+    RAZORPAY_KEY_ID: 'rzp_test_example',
+    RAZORPAY_KEY_SECRET: 'private',
+    RAZORPAY_WEBHOOK_SECRET: '',
+    CRON_SECRET: '',
+  }
+  t.after(() => {
+    process.env = original
+  })
+  assert.equal(canPay(), false)
+  assert.deepEqual(
+    missingCheckoutSettings().filter((key) => key !== 'PostgreSQL connection'),
+    ['RAZORPAY_WEBHOOK_SECRET', 'CRON_SECRET'],
+  )
+  process.env.LOCAL_DATABASE = '1'
+  process.env.RAZORPAY_WEBHOOK_SECRET = 'fixture'
+  process.env.SUPABASE_DB_PASSWORD = ''
+  assert.equal(canPay(), true)
+  process.env.RAZORPAY_KEY_ID = 'rzp_live_example'
+  assert.equal(canPay(), false)
+})
 test('database failure still gives a public catalogue without payment or coupon data', async (t) => {
   const unavailable = async (): Promise<never> => {
     throw Error('unreachable')
@@ -22,7 +51,7 @@ test('database failure still gives a public catalogue without payment or coupon 
     delete shared.kusumaDB
   })
   const data = await readPublic()
-  assert(data.offline && !data.payments && !data.otp && !data.notifications)
+  assert(data.offline && !data.payments && !data.notifications)
   assert(
     data.store.products.length > 0 &&
       data.store.products.every((p) => p.published),
@@ -52,44 +81,32 @@ test('a reviews outage leaves the catalogue connected', async (t) => {
   assert.deepEqual(data.reviews, [])
 })
 
-test('mobile proof is bound to one phone and one successful reservation', async (t) => {
-  const db = await embedded()
-  shared.kusumaDB = Promise.resolve(db)
-  const key = 'only-for-this-test'
-  process.env.MSG91_AUTH_KEY = key
-  process.env.MSG91_TEMPLATE_ID = 'test'
-  t.after(() => {
-    delete shared.kusumaDB
-    delete process.env.MSG91_AUTH_KEY
-    delete process.env.MSG91_TEMPLATE_ID
-  })
-  await limitBucket('mobile', 1, 60)
-  await assert.rejects(limitBucket('mobile', 1, 60), /wait a minute/)
-  const phone = '9000000000',
-    token = 'sample-token'
-  await db.query(
-    'insert into boutique.phone_checks(token_hash,phone_hash) values($1,$2)',
-    [sign('phone:' + token, key), sign('phone:' + phone, key)],
+test('checkout requires two matching mobile entries and discards the confirmation', () => {
+  const body = {
+    lines: [{ id: 'tulip', variant: 'Standard', quantity: 1 }],
+    code: '',
+    gift: '',
+    whatsapp: false,
+    email: 'test@example.com',
+    total: 778,
+    address: {
+      name: 'Test',
+      street: 'Test',
+      city: 'Udupi',
+      state: 'Karnataka',
+      pin: '576101',
+      phone: '9000000000',
+    },
+  }
+  for (const confirmPhone of [undefined, '', '9000000001', '900000000']) {
+    const result = checkout.safeParse({ ...body, confirmPhone })
+    assert(!result.success)
+    assert.equal(result.error.issues[0].path[0], 'confirmPhone')
+  }
+  assert.deepEqual(
+    checkout.parse({ ...body, confirmPhone: body.address.phone }),
+    body,
   )
-  await assert.rejects(consumePhone(db.query, phone, token))
-  await db.query(
-    "update boutique.phone_checks set verified=true,expires=now()-interval '1 second'",
-  )
-  await assert.rejects(consumePhone(db.query, phone, token))
-  await db.query(
-    "update boutique.phone_checks set expires=now()+interval '1 minute'",
-  )
-  await assert.rejects(consumePhone(db.query, '9111111111', token))
-  await assert.rejects(consumePhone(db.query, phone, 'bad'))
-  await assert.rejects(
-    db.transaction(async (q) => {
-      await consumePhone(q, phone, token)
-      throw Error('stock changed')
-    }),
-    /stock changed/,
-  )
-  await db.transaction((q) => consumePhone(q, phone, token))
-  await assert.rejects(consumePhone(db.query, phone, token))
 })
 
 test('checkout checks the signature and captured payment, then deduplicates the webhook', async (t) => {
@@ -102,8 +119,6 @@ test('checkout checks the signature and captured payment, then deduplicates the 
     RAZORPAY_KEY_ID: 'rzp_test_example',
     LOCAL_DATABASE: '1',
     CRON_SECRET: 'test',
-    MSG91_AUTH_KEY: 'only-for-this-test',
-    MSG91_TEMPLATE_ID: 'otp-template',
   }
   Object.assign(process.env, settings)
   t.after(() => {
@@ -111,6 +126,7 @@ test('checkout checks the signature and captured payment, then deduplicates the 
     for (const name of Object.keys(settings)) delete process.env[name]
   })
   const input = checkout.parse({
+    confirmPhone: '9000000000',
     lines: [{ id: 'tulip', variant: 'Standard', quantity: 1 }],
     total: 778,
     code: '',
@@ -126,54 +142,19 @@ test('checkout checks the signature and captured payment, then deduplicates the 
       phone: '9000000000',
     },
   })
-  let cookie = ''
-  t.mock.method(require('next/headers'), 'cookies', async () => ({
-    get: () => ({ value: cookie }),
-    set: (_name: string, value: string) => {
-      cookie = value
-    },
-  }))
   const provider = t.mock.method(
     globalThis,
     'fetch',
-    async (url: URL | string, options: RequestInit) => {
-      if (typeof url === 'string') {
-        assert.equal(url, 'https://api.razorpay.com/v1/orders')
-        const data = JSON.parse(String(options.body))
-        assert.equal(data.amount, 77800)
-        assert.equal(data.currency, 'INR')
-        return Response.json({ ...data, id: 'order_TEST' })
-      }
-      assert.equal(url.origin, 'https://control.msg91.com')
-      assert.equal(url.searchParams.get('mobile'), '91' + input.address.phone)
-      assert.equal(
-        new Headers(options.headers).get('authkey'),
-        settings.MSG91_AUTH_KEY,
-      )
-      if (options.method === 'POST') {
-        assert.equal(
-          url.searchParams.get('template_id'),
-          settings.MSG91_TEMPLATE_ID,
-        )
-        return Response.json({ type: 'success' })
-      }
-      assert.equal(url.pathname, '/api/v5/otp/verify')
-      return Response.json({
-        type: url.searchParams.get('otp') === '123456' ? 'success' : 'error',
-      })
+    async (url: string, options: RequestInit) => {
+      assert.equal(url, 'https://api.razorpay.com/v1/orders')
+      const data = JSON.parse(String(options.body))
+      assert.equal(data.amount, 77800)
+      assert.equal(data.currency, 'INR')
+      return Response.json({ ...data, id: 'order_TEST' })
     },
   )
-  const { phone } = input.address
-  await assert.rejects(place(input, null), /verify this mobile/)
-  await sendOtp(phone)
-  const challenge = cookie
-  await assert.rejects(verifyOtp(phone, '222222'), /incorrect/)
-  await assert.rejects(place(input, null), /verify this mobile/)
-  assert.equal((await verifyOtp(phone, '123456')).validFor, 900)
-  assert.notEqual(cookie, challenge)
-  const { id, amount } = await place(input, null)
-  await assert.rejects(place(input, null), /verify this mobile/)
-  assert.equal(provider.mock.callCount(), 4)
+  const { id, amount } = await place(input, null, crypto.randomUUID())
+  assert.equal(provider.mock.callCount(), 1)
   provider.mock.restore()
   const payment = {
     id: 'pay_TEST',

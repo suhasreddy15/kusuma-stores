@@ -8,6 +8,8 @@ export const link = z
   .url({ protocol: /^https$/ })
   .max(1000)
   .or(z.literal(''))
+const mediaPrefix =
+  supabaseUrl && supabaseUrl + '/storage/v1/object/public/kusuma/'
 const image = required
   .max(1000)
   .refine(
@@ -20,10 +22,9 @@ const image = required
         !process.env.SUPABASE_DB_URL &&
         !process.env.SUPABASE_DB_PASSWORD &&
         /^\/media\/[a-f0-9-]{36}\.webp$/.test(x)) ||
-      (!!supabaseUrl &&
-        x.startsWith(supabaseUrl + '/storage/v1/object/public/kusuma/') &&
-        /\/[\w-]+\.webp$/.test(x) &&
-        !x.includes('..')),
+      (!!mediaPrefix &&
+        x.startsWith(mediaPrefix) &&
+        /^[\w-]+\.webp$/.test(x.slice(mediaPrefix.length))),
     'Upload an image first',
   )
 const amount = z.int().min(0).max(1000000)
@@ -46,13 +47,20 @@ export const quote = z.object({
     .max(50),
   code: z.string().trim().max(40).toUpperCase(),
 })
-export const checkout = quote.extend({
-  address,
-  email,
-  gift: z.string().max(500),
-  whatsapp: z.boolean(),
-  total: z.number().positive(),
-})
+export const checkout = quote
+  .extend({
+    address,
+    confirmPhone: address.shape.phone,
+    email,
+    gift: z.string().max(500),
+    whatsapp: z.boolean(),
+    total: z.number().positive(),
+  })
+  .refine(({ address, confirmPhone }) => address.phone === confirmPhone, {
+    path: ['confirmPhone'],
+    message: 'Mobile numbers do not match.',
+  })
+  .transform(({ confirmPhone: _, ...order }) => order)
 export const enquiry = z.object({
   email,
   name,

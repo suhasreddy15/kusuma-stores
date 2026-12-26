@@ -1,6 +1,6 @@
 import { databaseUrl, openPostgres } from './postgres'
 import type { PGlite } from '@electric-sql/pglite'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import seed from '@/data/store.json'
 import type { Review, Store } from './model'
 const connectionString = databaseUrl()
@@ -51,7 +51,10 @@ export async function embedded(path?: string): Promise<Database> {
   return { query, transaction: (fn) => db.transaction((tx) => fn(wrap(tx))) }
 }
 async function connect(): Promise<Database> {
-  if (local()) return embedded('./.local/postgres')
+  if (local()) {
+    await mkdir('.local', { recursive: true })
+    return embedded('./.local/postgres')
+  }
   if (!connectionString) throw Error('DATABASE_URL is required')
   const sql = openPostgres(connectionString)
   const wrap =
@@ -131,40 +134,39 @@ export async function readPublic() {
     offline,
     payments: !offline && canPay(),
     testMode: testMode(),
-    otp: !offline && otpConfigured(),
     notifications: !offline && canNotify(),
   }
 }
 export function testMode() {
   return process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') ?? false
 }
-export function otpConfigured() {
-  return Boolean(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID)
-}
-// Only an isolated local Razorpay test session may run without an SMS provider.
-export function needsPhone() {
-  return !(
-    local() &&
-    testMode() &&
-    !process.env.MSG91_AUTH_KEY &&
-    !process.env.MSG91_TEMPLATE_ID
-  )
-}
 export function webhookSecret() {
   const value = process.env.RAZORPAY_WEBHOOK_SECRET
-  return value?.trim() && !/^https?:\/\//i.test(value.trim())
+  return value?.trim() &&
+    value !== process.env.RAZORPAY_KEY_SECRET &&
+    !/^https?:\/\//i.test(value.trim())
     ? value
     : undefined
 }
-export function canPay() {
-  return Boolean(
-    (testMode() ||
-      (!local() && process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_'))) &&
-    process.env.RAZORPAY_KEY_SECRET &&
-    webhookSecret() &&
-    (local() || (connectionString && process.env.CRON_SECRET)) &&
-    (!needsPhone() || otpConfigured()),
+// Only the authenticated dashboard receives the setting names.
+export function missingCheckoutSettings() {
+  const missing: string[] = []
+  if (
+    !testMode() &&
+    (local() || !process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_'))
   )
+    missing.push('RAZORPAY_KEY_ID')
+  if (!process.env.RAZORPAY_KEY_SECRET?.trim())
+    missing.push('RAZORPAY_KEY_SECRET')
+  if (!webhookSecret()) missing.push('RAZORPAY_WEBHOOK_SECRET')
+  if (!local()) {
+    if (!connectionString) missing.push('PostgreSQL connection')
+    if (!process.env.CRON_SECRET?.trim()) missing.push('CRON_SECRET')
+  }
+  return missing
+}
+export function canPay() {
+  return missingCheckoutSettings().length === 0
 }
 export function canNotify() {
   return Boolean(

@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import {
   canNotify,
   canPay,
@@ -6,11 +7,9 @@ import {
   Query,
   readStore,
   writeStore,
-  needsPhone,
   local,
   webhookSecret,
 } from './db'
-import { consumePhone, phoneToken } from './phone'
 import { calculate, Order, Problem, Quote, Store, money } from './model'
 import { same, sign } from './security'
 import type { checkout } from './schema'
@@ -31,6 +30,7 @@ async function razor(path: string, body?: object, key?: string) {
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(12000),
+    redirect: 'error',
     cache: 'no-store',
   })
   if (!res.ok)
@@ -51,6 +51,7 @@ export async function reserve(
   q: Query,
   input: z.infer<typeof checkout>,
   customer: string | null,
+  id: string = randomUUID(),
 ) {
   const { content } = await readStore(q, true)
   const quote = calculate(content, input.lines, input.code)
@@ -58,7 +59,6 @@ export async function reserve(
     throw new Problem('Pricing changed. Please reopen your bag.')
   adjust(content, quote, -1)
   await writeStore(q, content)
-  const id = randomUUID()
   await q(
     'insert into boutique.orders(id,customer,email,address,gift,whatsapp,quote,code) values($1,$2,$3,$4::text::jsonb,$5,$6,$7::text::jsonb,$8)',
     [
@@ -74,18 +74,147 @@ export async function reserve(
   )
   return { id, amount: Math.round(quote.total * 100) }
 }
+// The browser keeps a random private retry key. Only its UUIDv8 digest is
+// visible on receipts. The orders primary key serializes concurrent inserts.
+function receiptId(attempt: string) {
+  const bytes = createHash('sha256').update(z.uuidv4().parse(attempt)).digest()
+  bytes[6] = (bytes[6] & 15) | 128
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = bytes.subarray(0, 16).toString('hex')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-')
+}
+
+export type PaymentState =
+  'ready' | 'confirmed' | 'pending' | 'closed' | 'review'
+function stateOf(o: Order): PaymentState {
+  if (
+    o.payment === 'Paid' &&
+    ['Confirmed', 'Preparing', 'Shipped', 'Delivered'].includes(o.status)
+  )
+    return 'confirmed'
+  if (o.payment !== 'Pending') return 'review'
+  if (o.status !== 'Awaiting payment') return 'closed'
+  return o.provider ? 'ready' : 'pending'
+}
+
+async function reconcile(o: Order, expiring = false): Promise<PaymentState> {
+  const state = stateOf(o)
+  if (state !== 'ready') return state
+  const db = await database()
+  const result = await razor('orders/' + o.provider + '/payments')
+  const { items } = z
+    .object({
+      items: z.array(
+        z.object({
+          id: z.string().regex(/^pay_[A-Za-z0-9]+$/),
+          order_id: z.literal(o.provider),
+          amount: z.number().int(),
+          currency: z.string(),
+          status: z.string(),
+        }),
+      ),
+    })
+    .parse(result)
+  const paid = items.find((p) => p.status === 'captured')
+  if (paid)
+    return (await db.transaction((q) => capture(q, o.id, paid)))
+      ? 'confirmed'
+      : 'review'
+  if (
+    items.some(
+      (p) => p.status !== 'failed' && !(expiring && p.status === 'created'),
+    )
+  )
+    return 'pending'
+  // Recheck after the provider round trip in case a webhook or cancellation won.
+  const [current] = await db.query<Order>(
+    'select * from boutique.orders where id=$1',
+    [o.id],
+  )
+  return stateOf(current)
+}
+
+export async function paymentStatus(attempt: string) {
+  const db = await database()
+  const [order] = await db.query<Order>(
+    'select * from boutique.orders where id=$1',
+    [receiptId(attempt)],
+  )
+  if (!order) throw new Problem('Order not found.')
+  return { state: await reconcile(order) }
+}
+
 export async function place(
   input: z.infer<typeof checkout>,
   customer: string | null,
+  attempt: string,
 ) {
   if (!canPay()) throw new Problem('Online payments are unavailable.')
   const db = await database()
-  const token = needsPhone() ? await phoneToken() : ''
+  const id = receiptId(attempt)
   if (local()) await expireAbandoned()
-  const order = await db.transaction(async (q) => {
-    if (needsPhone()) await consumePhone(q, input.address.phone, token)
-    return reserve(q, input, customer)
+  const reservation = await db.transaction(async (q) => {
+    // Recheck under the same lock used to reserve stock. A simultaneous
+    // submission must see the first reservation even for the final unit.
+    await q('select id from boutique.store where id=1 for update')
+    const [prior] = await q<Order>(
+      'select * from boutique.orders where id=$1',
+      [id],
+    )
+    if (prior)
+      return {
+        existing: prior,
+        id,
+        amount: Math.round(prior.quote.total * 100),
+      }
+    return { existing: null, ...(await reserve(q, input, customer, id)) }
   })
+  const { existing, ...order } = reservation
+  if (existing) {
+    if (
+      existing.customer !== customer ||
+      existing.email !== input.email ||
+      existing.gift !== input.gift ||
+      existing.code !== input.code ||
+      existing.quote.total !== input.total ||
+      existing.whatsapp !== (input.whatsapp && canNotify()) ||
+      !isDeepStrictEqual(existing.address, input.address) ||
+      !isDeepStrictEqual(
+        existing.quote.items.map(({ id, variant, quantity }) => ({
+          id,
+          variant,
+          quantity,
+        })),
+        input.lines,
+      )
+    )
+      throw new Problem('Checkout details changed. Please reopen your bag.')
+    if (existing.status === 'Awaiting payment' && !existing.provider)
+      throw new Problem(
+        'Your order is still being created. Please wait a moment before retrying.',
+      )
+    let state = await reconcile(existing)
+    if (
+      state === 'ready' &&
+      new Date(existing.created).getTime() < Date.now() - 30 * 60 * 1000
+    ) {
+      await db.transaction((q) => expire(q, id))
+      state = stateOf(await lockOrder(db.query, id))
+    }
+    if (state !== 'ready') return { ...order, state }
+    return {
+      ...order,
+      state,
+      key: env.RAZORPAY_KEY_ID,
+      provider: existing.provider,
+    }
+  }
   try {
     const provider = await razor('orders', {
       amount: order.amount,
@@ -93,20 +222,28 @@ export async function place(
       receipt: order.id,
     })
     if (
-      !provider.id ||
+      typeof provider.id !== 'string' ||
+      !/^order_[A-Za-z0-9]+$/.test(provider.id) ||
       provider.amount !== order.amount ||
       provider.currency !== 'INR' ||
       provider.receipt !== order.id
     )
       throw Error('Order mismatch')
-    await db.query('update boutique.orders set provider=$1 where id=$2', [
-      provider.id,
-      order.id,
-    ])
-    return { ...order, key: env.RAZORPAY_KEY_ID, provider: provider.id }
-  } catch (e) {
+    const linked = await db.query(
+      "update boutique.orders set provider=$1 where id=$2 and status='Awaiting payment' and provider is null returning id",
+      [provider.id, order.id],
+    )
+    if (!linked.length) throw new Problem('This checkout has closed.')
+    return {
+      ...order,
+      state: 'ready',
+      key: env.RAZORPAY_KEY_ID,
+      provider: provider.id,
+    }
+  } catch {
+    console.error('Razorpay order setup did not complete', id)
     await db.transaction((q) => expire(q, order.id))
-    throw e
+    return { ...order, state: 'closed' }
   }
 }
 async function notify(q: Query, o: Order, event: string) {
@@ -147,6 +284,7 @@ export async function capture(q: Query, id: string, payment: Payment) {
   const o = await lockOrder(q, id)
   if (
     !o.provider ||
+    !/^pay_[a-zA-Z0-9]+$/.test(payment.id) ||
     payment.order_id !== o.provider ||
     payment.amount !== Math.round(o.quote.total * 100) ||
     payment.currency !== 'INR' ||
@@ -180,6 +318,8 @@ export async function verify(id: string, payment: string, signature: string) {
     !same(sign(o.provider + '|' + payment, env.RAZORPAY_KEY_SECRET), signature)
   )
     throw new Problem('Invalid payment signature.')
+  if (o.payment_id && o.payment_id === payment && stateOf(o) === 'confirmed')
+    return
   const result = await razor('payments/' + payment)
   if (result.id !== payment) throw new Problem('Payment mismatch.')
   const confirmed = await db.transaction((q) => capture(q, id, result))
@@ -189,10 +329,26 @@ export async function webhook(raw: string, signature: string) {
   const secret = webhookSecret()
   if (!secret || !same(sign(raw, secret), signature))
     throw new Problem('Signature rejected.')
-  const { event, payload } = JSON.parse(raw),
+  const { event, payload } = z
+      .object({
+        event: z.string(),
+        payload: z.object({
+          payment: z.object({ entity: z.unknown() }).optional(),
+          refund: z.object({ entity: z.unknown() }).optional(),
+        }),
+      })
+      .parse(JSON.parse(raw)),
     db = await database()
   if (event === 'payment.captured' || event === 'order.paid') {
-    const p = payload.payment.entity
+    const p = z
+      .object({
+        id: z.string().regex(/^pay_[a-zA-Z0-9]+$/),
+        order_id: z.string().regex(/^order_[a-zA-Z0-9]+$/),
+        amount: z.int().positive(),
+        currency: z.string(),
+        status: z.string(),
+      })
+      .parse(payload.payment?.entity)
     const [o] = await db.query<Order>(
       'select id from boutique.orders where provider=$1',
       [p.order_id],
@@ -200,61 +356,108 @@ export async function webhook(raw: string, signature: string) {
     if (o) await db.transaction((q) => capture(q, o.id, p))
   }
   if (event === 'refund.processed' || event === 'refund.failed') {
-    const refund = payload.refund.entity
-    await db.transaction(async (q) => {
-      const [o] = await q<Order>(
-        'select * from boutique.orders where payment_id=$1 for update',
-        [refund.payment_id],
-      )
-      if (
-        !o ||
-        o.payment === 'Refunded' ||
-        refund.amount !== Math.round(o.quote.total * 100)
-      )
-        return
-      const state = event === 'refund.processed' ? 'Refunded' : 'Refund failed'
-      if (
-        state === 'Refunded' &&
-        ![
-          'Cancelled',
-          'Expired',
-          'Payment exception',
-          'Delivered',
-          'Shipped',
-        ].includes(o.status)
-      )
-        await release(q, o)
-      await q(
-        "update boutique.orders set payment=$1,refund_id=$2,status=case when $1='Refunded' then 'Cancelled' else status end where id=$3",
-        [state, refund.id, o.id],
-      )
-      await notify(q, o, state)
-    })
+    await applyRefund(
+      payload.refund?.entity,
+      event === 'refund.processed' ? 'processed' : 'failed',
+    )
   }
+}
+const refundEntity = z.object({
+  id: z.string().regex(/^rfnd_[a-zA-Z0-9]+$/),
+  payment_id: z.string().regex(/^pay_[a-zA-Z0-9]+$/),
+  amount: z.int().positive(),
+  currency: z.literal('INR').optional(),
+  status: z.enum(['processed', 'failed', 'pending']).optional(),
+})
+async function applyRefund(
+  entity: unknown,
+  status: 'processed' | 'failed' | 'pending',
+) {
+  const refund = refundEntity.parse(entity)
+  if (refund.status && refund.status !== status)
+    throw new Problem('Refund status mismatch.')
+  const db = await database()
+  await db.transaction(async (q) => {
+    const [o] = await q<Order>(
+      'select * from boutique.orders where payment_id=$1 for update',
+      [refund.payment_id],
+    )
+    if (
+      !o ||
+      o.payment === 'Refunded' ||
+      refund.amount !== Math.round(o.quote.total * 100)
+    )
+      return
+    if (status === 'pending') {
+      await q(
+        "update boutique.orders set refund_id=$1 where id=$2 and payment='Refund requested' and refund_id is null",
+        [refund.id, o.id],
+      )
+      return
+    }
+    if (status === 'failed' && o.refund_id && refund.id !== o.refund_id) return
+    const state = status === 'processed' ? 'Refunded' : 'Refund failed'
+    if (
+      state === 'Refunded' &&
+      ![
+        'Cancelled',
+        'Expired',
+        'Payment exception',
+        'Delivered',
+        'Shipped',
+      ].includes(o.status)
+    )
+      await release(q, o)
+    await q(
+      "update boutique.orders set payment=$1,refund_id=$2,status=case when $1='Refunded' and status in ('Confirmed','Preparing') then 'Cancelled' else status end where id=$3",
+      [state, refund.id, o.id],
+    )
+    await notify(q, o, state)
+  })
 }
 export async function refund(id: string) {
   const db = await database()
   const o = await db.transaction(async (q) => {
     const o = await lockOrder(q, id)
-    if (!o.payment_id || !['Paid', 'Refund requested'].includes(o.payment))
+    if (
+      !o.payment_id ||
+      !['Paid', 'Refund requested', 'Refund failed'].includes(o.payment)
+    )
       throw new Problem(
         'Only captured payments can be refunded. Check failed refunds with Razorpay.',
       )
+    if (o.refund_id) return o
+    if (o.payment === 'Refund failed')
+      throw new Problem('Check this refund in Razorpay before retrying.')
     await q(
       "update boutique.orders set payment='Refund requested' where id=$1",
       [id],
     )
     return o
   })
-  const r = await razor(
-    'payments/' + o.payment_id + '/refund',
-    { amount: Math.round(o.quote.total * 100), speed: 'normal' },
-    id,
+  const r = refundEntity
+    .extend({
+      status: z.enum(['pending', 'processed', 'failed']),
+      currency: z.literal('INR'),
+    })
+    .parse(
+      o.refund_id
+        ? await razor('refunds/' + o.refund_id)
+        : await razor(
+            'payments/' + o.payment_id + '/refund',
+            { amount: Math.round(o.quote.total * 100), speed: 'normal' },
+            id,
+          ),
+    )
+  if (
+    r.payment_id !== o.payment_id ||
+    r.amount !== Math.round(o.quote.total * 100) ||
+    (o.refund_id && r.id !== o.refund_id)
   )
-  await db.query(
-    "update boutique.orders set refund_id=$1 where id=$2 and payment='Refund requested'",
-    [r.id, id],
-  )
+    throw new Problem(
+      'Refund details did not match. Check the Razorpay dashboard.',
+    )
+  await applyRefund(r, r.status)
 }
 export async function changeStatus(
   q: Query,
@@ -287,10 +490,28 @@ export async function changeStatus(
 async function expireAbandoned() {
   const db = await database()
   const expired = await db.query<Order>(
-    "select id from boutique.orders where status='Awaiting payment' and created<now()-interval '30 minutes' limit 100",
+    "select * from boutique.orders where status='Awaiting payment' and created<now()-interval '30 minutes' order by random() limit 8",
   )
-  for (const o of expired) await db.transaction((q) => expire(q, o.id))
-  return expired.length
+  let released = 0
+  // Sample outstanding reservations so a few unresolved payments cannot
+  // block every subsequent batch. Never hold a stock lock during a network call.
+  for (let i = 0; i < expired.length; i += 4) {
+    await Promise.all(
+      expired.slice(i, i + 4).map(async (o) => {
+        if (o.provider) {
+          if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return
+          const state = await reconcile(o, true).catch(() => {
+            console.error('Payment reconciliation needs review', o.id)
+            return 'review'
+          })
+          if (state !== 'ready') return
+        }
+        await db.transaction((q) => expire(q, o.id))
+        released++
+      }),
+    )
+  }
+  return released
 }
 export async function maintain() {
   const db = await database()

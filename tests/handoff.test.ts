@@ -149,7 +149,7 @@ test('catalogue, coupons, subscriptions, enquiries, order tracking and review mo
   assert.equal(current.enquiries.length, 1)
   const updated = await manage('resolve', { id: current.enquiries[0].id })
   assert.equal(updated.enquiries[0].resolved, true)
-  assert.equal((await post('account', {})).status, 400)
+  assert.equal((await post('account', {})).status, 401)
   const customer = randomUUID()
   await db.query(
     'insert into boutique.profiles(id,email,name) values($1,$2,$3)',

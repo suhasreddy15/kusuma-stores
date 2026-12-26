@@ -12,13 +12,18 @@ import {
   Gift,
   Minus,
   Plus,
-  ShieldCheck,
+  Smartphone,
   ShoppingBag,
   Trash2,
 } from 'lucide-react'
-import DeliveryFields, { emptyAddress as empty } from './DeliveryFields'
+import DeliveryFields, {
+  emptyAddress as empty,
+  mobileNumber,
+} from './DeliveryFields'
 import OrderTotals from './OrderTotals'
-import { auth, message, request } from '@/lib/client'
+import { auth, googleSignInAvailable, message, request } from '@/lib/client'
+import { checkoutAttempt } from '@/lib/checkout-attempt'
+import type { PaymentState } from '@/lib/orders'
 import {
   Address,
   calculate,
@@ -32,7 +37,7 @@ import {
 import Image from 'next/image'
 import { useBag } from '@/lib/cart'
 import Link from 'next/link'
-import { PhoneCheck, Confirmation, type Receipt } from './Checkout'
+import { Confirmation, type Receipt } from './Checkout'
 import PasswordField from './PasswordField'
 type Submit = FormEvent<HTMLFormElement>
 function data(e: Submit) {
@@ -242,7 +247,15 @@ function Track() {
     </details>
   )
 }
-export function Account() {
+export function Account({
+  viewBag,
+  close,
+}: {
+  viewBag: () => void
+  close: () => void
+}) {
+  const hasItems = useBag((bag) => bag.lines.length > 0)
+  const [google, showGoogle] = useState(false)
   const [email, setEmail] = useState(''),
     [profile, set] = useState<Profile>({ name: '', addresses: [] }),
     [orders, list] = useState<Order[]>([]),
@@ -259,7 +272,13 @@ export function Account() {
     loaded(true)
   }
   useEffect(() => {
-    if (auth) run(load)
+    if (!auth) return
+    const controller = new AbortController()
+    run(load)
+    googleSignInAvailable(controller.signal).then((enabled) => {
+      if (!controller.signal.aborted) showGoogle(enabled)
+    })
+    return () => controller.abort()
   }, [])
   return (
     <div className="stack">
@@ -377,12 +396,35 @@ export function Account() {
                   })
                 : await auth!.signInWithPassword({ email, password })
               if (result.error) throw result.error
-              if (!result.data.session)
-                return 'Check your inbox to confirm your email.'
+              if (!result.data.session) {
+                register(false)
+                return 'Check your inbox to confirm your email, then sign in. You can shop as a guest while you wait.'
+              }
               await load()
             })
           }}
         >
+          {google && (
+            <button
+              type="button"
+              className="pill"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const { error } = await auth!.signInWithOAuth({
+                    provider: 'google',
+                    options: { redirectTo: location.origin + '/?account' },
+                  })
+                  if (error) throw error
+                })
+              }
+            >
+              Continue with Google
+            </button>
+          )}
+          {signup && (
+            <small>We’ll send a confirmation link to verify your email.</small>
+          )}
           <label>
             Email
             <input type="email" required name="email" autoComplete="email" />
@@ -401,10 +443,30 @@ export function Account() {
         </form>
       )}
       {note}
+      {!ready && (
+        <div className="stack text-center">
+          <small>You can check out without creating an account.</small>
+          {hasItems ? (
+            <button className="text-link" type="button" onClick={viewBag}>
+              Continue as guest
+            </button>
+          ) : (
+            <Link className="text-link" href="/shop" onClick={close}>
+              Shop as a guest
+            </Link>
+          )}
+        </div>
+      )}
     </div>
   )
 }
-type Gateway = { id: string; key: string; provider: string; amount: number }
+type Gateway = {
+  id: string
+  key: string
+  provider: string
+  amount: number
+  state: PaymentState
+}
 async function gateway() {
   if (!('Razorpay' in window))
     await new Promise<void>((resolve, reject) => {
@@ -417,27 +479,30 @@ async function gateway() {
     })
   return (
     window as unknown as {
-      Razorpay: new (opts: object) => { open: () => void }
+      Razorpay: new (opts: object) => {
+        open: () => void
+        on?: (name: string, cb: () => void) => void
+      }
     }
   ).Razorpay
 }
 export function Cart({
   stage,
   step,
+  openContact,
   s,
   payments,
   notifications,
-  otp,
   testMode,
   offline,
   close,
 }: {
   stage: 'bag' | 'checkout'
   step: (stage: 'bag' | 'checkout') => void
+  openContact: () => void
   s: PublicStore
   payments: boolean
   notifications: boolean
-  otp: boolean
   testMode: boolean
   offline: boolean
   close: () => void
@@ -459,9 +524,10 @@ export function Cart({
     [addresses, set] = useState<Address[]>([]),
     [email, contact] = useState(''),
     [done, finish] = useState<Receipt>(),
-    [proof, setProof] = useState<{ phone: string; until: number }>()
-  const verified = proof?.phone === address.phone && proof.until > Date.now()
-  const smsRequired = otp || !(testMode && payments)
+    [confirmPhone, setConfirmPhone] = useState('')
+  const matched =
+    /^[6-9]\d{9}$/.test(address.phone) && address.phone === confirmPhone
+  const mismatch = confirmPhone.length >= 10 && !matched
   const router = useRouter()
   const [refreshing, refresh] = useTransition()
   function reconnect() {
@@ -471,19 +537,14 @@ export function Cart({
     })
   }
   useEffect(() => {
-    if (!proof) return
-    if (address.phone !== proof.phone) {
-      setProof(undefined)
-      return
-    }
-    const timer = setTimeout(
-      () => setProof(undefined),
-      Math.max(0, proof.until - Date.now()),
-    )
-    return () => clearTimeout(timer)
-  }, [proof, address.phone])
+    setConfirmPhone('')
+  }, [address.phone])
   const { busy, note, run, say } = useAction()
   const content = useRef<HTMLDivElement>(null)
+  const currentAttempt = useRef<Awaited<
+    ReturnType<typeof checkoutAttempt>
+  > | null>(null)
+  const launching = useRef(false)
   useEffect(() => {
     const dialog = content.current?.closest('dialog')
     if (dialog) dialog.scrollTop = 0
@@ -526,7 +587,47 @@ export function Cart({
       })
       .catch((e) => say(message(e)))
   }, [offline])
-  if (done) return <Confirmation order={done} close={close} />
+  function receipt(order: Pick<Receipt, 'id' | 'amount'>, state: PaymentState) {
+    if (state === 'confirmed') {
+      currentAttempt.current?.forget()
+      clear()
+    }
+    finish({
+      id: order.id,
+      amount: order.amount,
+      confirmed: state === 'confirmed',
+      test: testMode,
+      review: state === 'review',
+    })
+  }
+  async function checkPayment() {
+    const attemptId = currentAttempt.current?.attemptId
+    if (!attemptId || !done || busy) return
+    await run(async () => {
+      const { state } = await request<{ state: PaymentState }>(
+        'payment-status',
+        { attemptId },
+      )
+      if (state === 'ready' || state === 'closed') {
+        if (state === 'closed') currentAttempt.current?.forget()
+        finish(undefined)
+        return 'No captured payment was found. If money was debited, contact the store before retrying.'
+      }
+      receipt(done, state)
+      if (state === 'pending')
+        return 'Still awaiting payment confirmation. Please check again shortly.'
+    })
+  }
+  if (done)
+    return (
+      <Confirmation
+        order={done}
+        close={close}
+        check={checkPayment}
+        busy={busy}
+        note={note}
+      />
+    )
   if (!lines.length)
     return (
       <div className="stack">
@@ -551,31 +652,44 @@ export function Cart({
       !ready ||
       !quote ||
       busy ||
+      launching.current ||
       stage !== 'checkout' ||
-      (smsRequired && !verified)
+      !matched
     )
       return
-    run(async () => {
-      const Razorpay = await gateway()
+    launching.current = true
+    void run(async () => {
+      const details = {
+        email,
+        address,
+        confirmPhone,
+        lines,
+        code,
+        gift,
+        whatsapp,
+        total: quote.total,
+      }
+      const customer = (await auth?.getSession())?.data.session?.user.id
+      const attempt = await checkoutAttempt({ ...details, customer })
+      currentAttempt.current = attempt
       const order = await request<Gateway>(
         'checkout',
-        {
-          email,
-          address,
-          lines,
-          code,
-          gift,
-          whatsapp,
-          total: quote.total,
-        },
+        { ...details, attemptId: attempt.attemptId },
         true,
-      ).finally(() => setProof(undefined))
+      )
+      if (order.state === 'closed') {
+        attempt.forget()
+        return 'This checkout closed. Please check your order before retrying if money was debited.'
+      }
+      if (order.state !== 'ready') return receipt(order, order.state)
+      const Razorpay = await gateway()
       const dialog = document.querySelector('dialog')
       dialog?.close()
       try {
         await new Promise<void>((resolve, reject) => {
           let submitted = false
-          new Razorpay({
+          let failed = false
+          const checkout = new Razorpay({
             key: order.key,
             order_id: order.provider,
             amount: order.amount,
@@ -593,12 +707,15 @@ export function Cart({
                 if (!submitted)
                   reject(
                     Error(
-                      'Checkout closed. Stock is held for up to 30 minutes.',
+                      failed
+                        ? 'Payment failed. You can retry this order. If debited, check your payment first.'
+                        : 'Checkout closed. Stock is held for up to 30 minutes. Retry to resume this order.',
                     ),
                   )
               },
             },
             handler: async (response: object) => {
+              if (submitted) return
               submitted = true
               let confirmed = false
               try {
@@ -618,20 +735,20 @@ export function Cart({
                     )
                 }
               }
-              finish({
-                id: order.id,
-                amount: order.amount,
-                confirmed,
-                test: testMode,
-              })
-              if (confirmed) clear()
+              receipt(order, confirmed ? 'confirmed' : 'pending')
               resolve()
             },
-          }).open()
+          })
+          checkout.on?.('payment.failed', () => {
+            failed = true
+          })
+          checkout.open()
         })
       } finally {
         if (dialog?.isConnected) dialog.showModal()
       }
+    }).finally(() => {
+      launching.current = false
     })
   }
   const longOrder = stage === 'checkout' && lines.length > 3
@@ -762,11 +879,19 @@ export function Cart({
       )}
     </div>
   )
+  // Retrying a quote cannot enable a missing payment provider.
+  const paused = !offline && !payments
   return (
     <div className="stack bag" ref={content}>
       {stage === 'bag' ? (
         <>
           {order}
+          {paused && (
+            <p role="status">
+              Online payments are paused. You can still review your bag and
+              contact Kusuma.
+            </p>
+          )}
           <button
             className="pill checkout-action"
             onClick={() => {
@@ -776,6 +901,21 @@ export function Cart({
             disabled={!totals || refreshing}
           >
             Checkout
+          </button>
+        </>
+      ) : paused ? (
+        <>
+          {order}
+          <p role="status">
+            Online payments are paused. Your bag is saved and no order has been
+            placed.
+          </p>
+          <button
+            type="button"
+            className="pill checkout-action"
+            onClick={openContact}
+          >
+            Contact Kusuma
           </button>
         </>
       ) : (
@@ -851,35 +991,56 @@ export function Cart({
             )}
           </div>
           <div className="checkout-payment stack">
-            {ready && smsRequired && (
-              <h3>
-                <ShieldCheck aria-hidden="true" />
-                Mobile verification
-              </h3>
+            {ready && (
+              <>
+                <div className="phone-check">
+                  <h3>
+                    <Smartphone aria-hidden="true" />
+                    Confirm mobile number
+                  </h3>
+                  <label>
+                    Re-enter mobile number (+91)
+                    <input
+                      name="confirmPhone"
+                      required
+                      autoComplete="off"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={18}
+                      pattern="[6-9][0-9]{9}"
+                      placeholder="10-digit number"
+                      aria-invalid={mismatch}
+                      aria-describedby="phone-match"
+                      value={confirmPhone}
+                      onChange={(e) =>
+                        setConfirmPhone(mobileNumber(e.target.value))
+                      }
+                    />
+                  </label>
+                  <small
+                    id="phone-match"
+                    aria-live="polite"
+                    className={matched ? 'matched' : mismatch ? 'mismatch' : ''}
+                  >
+                    {matched
+                      ? 'Mobile numbers match.'
+                      : mismatch
+                        ? 'Mobile numbers do not match. Check both entries.'
+                        : 'Enter the same number you used in Contact details.'}
+                  </small>
+                </div>
+                <small>
+                  {testMode
+                    ? 'Razorpay test mode · No real money will be charged.'
+                    : 'Online payment only via Razorpay.'}
+                </small>
+              </>
             )}
-            {testMode && payments && (
-              <small>Razorpay test mode · No real money will be charged.</small>
-            )}
-            {ready && !busy && (
-              <PhoneCheck
-                enabled={otp}
-                testing={!smsRequired}
-                phone={address.phone}
-                verified={verified}
-                onVerified={(validFor) =>
-                  setProof({
-                    phone: address.phone,
-                    until: Date.now() + validFor * 1000,
-                  })
-                }
-              />
-            )}
-            {offline || quoteError || !payments ? (
+            {offline || quoteError ? (
               <div className="stack" role="status">
                 <p>
-                  {offline || quoteError
-                    ? 'We need to confirm prices and stock before payment. Your bag is saved.'
-                    : 'The store cannot accept payments right now. Your bag is saved.'}
+                  We need to confirm prices and stock before payment. Your bag
+                  is saved.
                 </p>
                 <button
                   type="button"
@@ -894,7 +1055,7 @@ export function Cart({
               <button
                 type="submit"
                 className="pill checkout-action"
-                disabled={!ready || busy || (smsRequired && !verified)}
+                disabled={!ready || busy || !matched}
               >
                 {busy
                   ? 'Processing…'

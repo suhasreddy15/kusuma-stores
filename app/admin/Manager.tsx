@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 type Snapshot = {
   localPreview: boolean
+  checkout: { missing: string[]; testMode: boolean }
   version: number
   content: Store
   orders: Order[]
@@ -41,7 +42,14 @@ type Snapshot = {
     name: string
   }[]
   subscriptions: { email: string }[]
-  customers: (Profile & { id: string; email: string })[]
+  registrationsAvailable: boolean
+  customers: (Profile & {
+    id: string
+    email: string
+    created: string
+    verification: string
+    provider?: string
+  })[]
   failed: { id: string; order_id: string; channel: string; event: string }[]
 }
 type Change = (f: (s: Store) => void) => void
@@ -648,10 +656,18 @@ function Purchase({ o, run }: { o: Order; run: Run }) {
               Cancel order
             </button>
           )}
-          {['Paid', 'Refund requested'].includes(o.payment) && (
+          {o.refund_id && <small>Razorpay refund · {o.refund_id}</small>}
+          {o.payment === 'Refund failed' && (
+            <small>
+              Check this refund in Razorpay before taking further action.
+            </small>
+          )}
+          {(['Paid', 'Refund requested'].includes(o.payment) ||
+            (o.payment === 'Refund failed' && o.refund_id)) && (
             <button
               onClick={() => {
                 if (
+                  o.refund_id ||
                   confirm(
                     'Request a full refund of ' +
                       money(o.quote.total) +
@@ -661,9 +677,11 @@ function Purchase({ o, run }: { o: Order; run: Run }) {
                   run('refund', { id: o.id })
               }}
             >
-              {o.payment === 'Paid'
-                ? 'Refund full amount'
-                : 'Retry refund request'}
+              {o.refund_id
+                ? 'Check refund status'
+                : o.payment === 'Paid'
+                  ? 'Refund full amount'
+                  : 'Retry refund request'}
             </button>
           )}
         </div>
@@ -697,6 +715,23 @@ function Analytics({ data, run }: { data: Snapshot; run: Run }) {
           ? 'Local preview · Products, orders and uploads are saved on this computer only.'
           : 'Connected to PostgreSQL · Changes are saved to the configured database.'}
       </p>
+      {data.checkout.missing.length ? (
+        <section>
+          <h3>Online checkout is paused</h3>
+          <p>
+            Check these server settings, then restart or redeploy the store.
+          </p>
+          <ul className="mt-2 list-disc pl-5">
+            {data.checkout.missing.map((key) => (
+              <li key={key}>
+                <code>{key}</code>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : data.checkout.testMode ? (
+        <p>Razorpay is in test mode. Customers cannot make real payments.</p>
+      ) : null}
       <div className="metrics">
         {[
           [
@@ -1053,7 +1088,14 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
         </a>
         <button onClick={() => run('logout', {})}>Sign out</button>
       </div>
-      <Navigation tab={tab} select={select} />
+      <Navigation
+        tab={tab}
+        select={(section) => {
+          select(section)
+          if (section === 'Customers' && !busy && !dirty)
+            void run('dashboard', {})
+        }}
+      />
       <div className="admin-content">
         <div className="toolbar row">
           <button
@@ -1112,11 +1154,35 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
           {tab === 'Orders' && <Orders orders={data.orders} run={run} />}
           {tab === 'Customers' && (
             <>
+              <p>
+                {data.customers.length} customer profiles
+                {data.registrationsAvailable
+                  ? ' · ' +
+                    data.customers.filter(
+                      (c) => c.verification === 'Awaiting confirmation',
+                    ).length +
+                    ' awaiting confirmation'
+                  : ' · Supabase registration status unavailable'}
+              </p>
               {data.customers.map((c) => (
-                <details key={c.id}>
+                <details className="customer-entry" key={c.id}>
                   <summary>
-                    {c.name} · {c.email}
+                    <strong>{c.name}</strong> · {c.email}
+                    <span>{c.verification}</span>
                   </summary>
+                  <p className="mt-2">
+                    {c.provider && c.provider + ' · '}
+                    Joined{' '}
+                    {new Date(c.created).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                      timeZone: 'Asia/Kolkata',
+                    })}
+                    {' · '}
+                    {data.orders.filter((o) => o.customer === c.id).length}{' '}
+                    orders
+                  </p>
                   {c.addresses.length > 0 && (
                     <div className="summary-pair my-4">
                       {c.addresses.map((a, i) => (

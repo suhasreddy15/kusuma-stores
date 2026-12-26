@@ -8,6 +8,7 @@
     "start": "next start",
     "test": "tsx --test tests/*.test.ts",
     "check": "tsc --noEmit",
+    "check:browser-secrets": "node scripts/check-browser-secrets.mjs",
     "supabase:check": "node --import ./scripts/load-env.mjs --import tsx scripts/supabase.ts",
     "supabase:setup": "node --import ./scripts/load-env.mjs --import tsx scripts/supabase.ts --setup"
   },
