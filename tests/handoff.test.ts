@@ -90,6 +90,34 @@ test('pooler URL selection and connection options', async () => {
   }
 })
 
+test('admin sign-in fails closed when the rate limit database is offline', async (t) => {
+  const shared = globalThis as typeof globalThis & { kusumaDB?: unknown }
+  const previous = shared.kusumaDB
+  t.after(() => {
+    if (previous) shared.kusumaDB = previous
+    else delete shared.kusumaDB
+  })
+  shared.kusumaDB = Promise.resolve({
+    async query() {
+      throw Error('internal connection details')
+    },
+  })
+  const origin = process.env.SITE_URL || 'https://test.invalid'
+  const response = await POST(
+    new Request(new URL('/api/login', origin), {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'example' }),
+    }),
+    { params: Promise.resolve({ action: 'login' }) },
+  )
+  assert.equal(response.status, 503)
+  assert.equal(response.headers.get('set-cookie'), null)
+  const { error } = await response.json()
+  assert.match(error, /password has not been checked/)
+  assert.doesNotMatch(error, /internal connection details/)
+})
+
 test('catalogue, coupons, subscriptions, enquiries, order tracking and review moderation', async (t) => {
   const db = await embedded()
   const shared = globalThis as typeof globalThis & {

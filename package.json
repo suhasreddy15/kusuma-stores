@@ -10,7 +10,10 @@
     "check": "tsc --noEmit",
     "check:browser-secrets": "node scripts/check-browser-secrets.mjs",
     "supabase:check": "node --import ./scripts/load-env.mjs --import tsx scripts/supabase.ts",
-    "supabase:setup": "node --import ./scripts/load-env.mjs --import tsx scripts/supabase.ts --setup"
+    "supabase:setup": "node --import ./scripts/load-env.mjs --import tsx scripts/supabase.ts --setup",
+    "cf:build": "node scripts/build-worker.mjs",
+    "cf:preview": "wrangler dev --local --persist-to .wrangler/state --config dist/server/wrangler.json",
+    "cf:deploy": "wrangler deploy --config dist/server/wrangler.json"
   },
   "keywords": [],
   "dependencies": {
@@ -31,16 +34,24 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.4",
     "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@vinext/cloudflare": "^1.5.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@vitejs/plugin-rsc": "^0.5.41",
     "prettier": "^3.10.3",
+    "react-server-dom-webpack": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vinext": "^1.4.9",
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
   },
   "private": true
 }

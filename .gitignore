@@ -8,3 +8,7 @@ test-results/
 playwright-report/
 *.log
 Notes.txt
+/dist/
+.vinext/
+.wrangler/
+.dev.vars*

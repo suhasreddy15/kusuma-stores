@@ -110,7 +110,17 @@ export async function POST(req: Request, ctx: Context) {
       ),
     )
     if (action === 'login') {
-      await limit(req, action, 8)
+      try {
+        await limit(req, action, 8)
+      } catch (error) {
+        if (error instanceof RateLimitError) throw error
+        // Never skip the login limit or expose database details during an outage.
+        console.error('Admin sign-in could not reach the rate limit store.')
+        return json(
+          { error: 'Admin sign-in is temporarily unavailable. Your password has not been checked.' },
+          503,
+        )
+      }
       await login(
         z.object({ password: z.string().max(1024) }).parse(body).password,
       )

@@ -3,7 +3,6 @@ import type { PGlite } from '@electric-sql/pglite'
 import { mkdir, readFile } from 'node:fs/promises'
 import seed from '@/data/store.json'
 import type { Review, Store } from './model'
-const connectionString = databaseUrl()
 export type Query = <T = Record<string, unknown>>(
   text: string,
   values?: unknown[],
@@ -17,7 +16,7 @@ const globalDB = globalThis as typeof globalThis & {
 }
 export function local() {
   return (
-    !connectionString &&
+    !databaseUrl() &&
     !process.env.SUPABASE_DB_PASSWORD &&
     process.env.LOCAL_DATABASE === '1' &&
     process.env.NODE_ENV !== 'production'
@@ -50,11 +49,12 @@ export async function embedded(path?: string): Promise<Database> {
   )
   return { query, transaction: (fn) => db.transaction((tx) => fn(wrap(tx))) }
 }
-async function connect(): Promise<Database> {
+async function connect(): Promise<Database & { close?: () => Promise<void> }> {
   if (local()) {
     await mkdir('.local', { recursive: true })
     return embedded('./.local/postgres')
   }
+  const connectionString = databaseUrl()
   if (!connectionString) throw Error('DATABASE_URL is required')
   const sql = openPostgres(connectionString)
   const wrap =
@@ -63,11 +63,29 @@ async function connect(): Promise<Database> {
       (await conn.unsafe(text, params as never[])) as unknown as T[]
   return {
     query: wrap(sql),
+    close: () => sql.end({ timeout: 2 }),
     transaction: <T>(fn: (q: Query) => Promise<T>) =>
       sql.begin((tx) => fn(wrap(tx))) as Promise<T>,
   }
 }
+// Worker sockets must never be reused by a different request. Keep each
+// transaction on one connection and release it before returning.
+async function withConnection<T>(run: (db: Database) => Promise<T>) {
+  const db = await connect()
+  try {
+    return await run(db)
+  } finally {
+    await db.close?.()
+  }
+}
+const workerDb: Database = {
+  query: <T>(text: string, params?: unknown[]) =>
+    withConnection((db) => db.query<T>(text, params)),
+  transaction: <T>(fn: (q: Query) => Promise<T>) =>
+    withConnection((db) => db.transaction(fn)),
+}
 export function database() {
+  if (process.env.KUSUMA_WORKER === '1') return Promise.resolve(workerDb)
   return (globalDB.kusumaDB ??= connect().catch((e) => {
     delete globalDB.kusumaDB
     throw e
@@ -122,7 +140,7 @@ export async function readPublic() {
     offline = true
     console.error(
       'Read-only storefront. Check the PostgreSQL connection, migrations and seed.',
-      connectionString || local()
+      databaseUrl() || local()
         ? ((error as { code?: string })?.code ?? 'Database unavailable')
         : 'Missing DATABASE_URL',
     )
@@ -160,7 +178,7 @@ export function missingCheckoutSettings() {
     missing.push('RAZORPAY_KEY_SECRET')
   if (!webhookSecret()) missing.push('RAZORPAY_WEBHOOK_SECRET')
   if (!local()) {
-    if (!connectionString) missing.push('PostgreSQL connection')
+    if (!databaseUrl()) missing.push('PostgreSQL connection')
     if (!process.env.CRON_SECRET?.trim()) missing.push('CRON_SECRET')
   }
   return missing

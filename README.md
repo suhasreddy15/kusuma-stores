@@ -12,6 +12,18 @@ Use Node.js 24 and npm. On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`
 4. The local preview initializes embedded PostgreSQL (PGlite) in `.local/postgres` using [starter data](data/store.json) and retains the legacy phone table for migration compatibility. Uploaded files live in `.local/uploads`. Keep this server bound to loopback. Local edits do not automatically migrate to Supabase. Customer authentication requires Supabase.
 5. The embedded local preview accepts Razorpay test keys only. Configure the key ID, key secret and a separate webhook signing secret. Never enter real customer details during testing.
 
+## Cloudflare Workers
+
+The Worker at https://kusuma-stores.bykusuma-in.workers.dev uses a separate vinext build. The Next.js commands below still target Vercel. The Worker shares the production database, so use a separate Supabase project and Worker for destructive tests.
+
+1. Use Node 22.19 or newer and run `npm ci`. Supply the two public Supabase settings at build time. Keep server credentials out of Wrangler config, Git and browser builds.
+2. Configure Cloudflare Hyperdrive for the Supabase session pooler on port 5432 with the project's PostgreSQL user, the public CA in `supabase/prod-ca-2021.crt`, `verify-full`, and query caching disabled. Bind it as `HYPERDRIVE`. Keep credentials in Hyperdrive. The binding ID is public configuration.
+3. Run `npm run cf:build` and `npm run cf:deploy -- --dry-run`. The build checks the Worker and browser files for private values. For local database testing set `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` to a separate development database before `npm run cf:preview`.
+4. Set the Worker secrets `ADMIN_PASSWORD`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SITE_URL` in Cloudflare. Keep the origin exact and without a trailing slash. Add the approved site origin with `/?account` to Supabase Auth redirect URLs before testing registration.
+5. Run `npm run cf:deploy` and `node scripts/check-worker.mjs`. The latter verifies that the public site is connected to the database. A fallback catalogue alone fails this check. Verify admin uploads using the Images binding on staging.
+
+Keep payment keys and scheduled triggers off on the mirror. At cutover, configure the Razorpay settings described below, set a separate Worker `CRON_SECRET`, and enable one scheduler only. The Worker exports a scheduled handler for a `triggers.crons` entry of `* * * * *`. Verify processing before accepting orders. Update SITE_URL, Supabase Auth and Razorpay webhook destinations together if you switch domains.
+
 ## Getting kusuma-stores.vercel.app online
 
 - Add the settings from [.env.example](.env.example) in the Vercel project's **Production** environment. Set `SITE_URL=https://kusuma-stores.vercel.app`, `LOCAL_DATABASE=0`, a strong `ADMIN_PASSWORD` and the Supabase settings below. Use a separate database and test keys for Preview. Keep secrets out of Git, logs and chat.

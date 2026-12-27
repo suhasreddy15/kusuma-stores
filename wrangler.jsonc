@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kusuma-stores",
+  "compatibility_date": "2026-12-27",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "images": { "binding": "IMAGES" },
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "22fb4d3968b346d3b33f8fb53585fc68" }
+  ],
+  "vars": { "KUSUMA_WORKER": "1", "LOCAL_DATABASE": "0" },
+  "assets": {
+    "directory": "dist/client",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/*",
+      "!/_next/static/*",
+      "!/*/_next/static/*"
+    ]
+  }
+}

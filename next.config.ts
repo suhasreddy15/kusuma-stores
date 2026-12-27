@@ -8,6 +8,7 @@ const config: NextConfig = {
   serverExternalPackages: ['@electric-sql/pglite', 'postgres', 'sharp'],
   outputFileTracingIncludes: { '/*': ['./supabase/prod-ca-2021.crt'] },
   images: {
+    unoptimized: process.env.KUSUMA_WORKER === '1',
     remotePatterns: url
       ? [new URL('/storage/v1/object/public/kusuma/**', url)]
       : [],

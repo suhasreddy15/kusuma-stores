@@ -84,12 +84,14 @@ export class AuthError extends Problem {}
 export class RateLimitError extends Problem {}
 export async function limit(req: Request, action: string, max: number) {
   const address =
-    process.env.VERCEL === '1'
-      ? req.headers.get('x-vercel-forwarded-for') ||
-        req.headers.get('x-forwarded-for')
-      : process.env.TRUST_PROXY === '1'
-        ? req.headers.get('x-real-ip')
-        : null
+    process.env.KUSUMA_WORKER === '1'
+      ? req.headers.get('cf-connecting-ip')
+      : process.env.VERCEL === '1'
+        ? req.headers.get('x-vercel-forwarded-for') ||
+          req.headers.get('x-forwarded-for')
+        : process.env.TRUST_PROXY === '1'
+          ? req.headers.get('x-real-ip')
+          : null
   const value = address?.split(',')[0].trim()
   const ip = value && isIP(value) ? value : 'local'
   await limitBucket(ip + ':' + action, max)
