@@ -111,6 +111,12 @@ export default function DeliveryFields({
             Street address
             <textarea
               {...field('street', 'street-address', 350)}
+              onInput={(e) => {
+                const street = e.currentTarget
+                street.setCustomValidity(
+                  street.value.trim() ? '' : 'Enter your street address.',
+                )
+              }}
               rows={2}
               placeholder="House or flat number, street and locality"
             />

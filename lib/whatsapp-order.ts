@@ -1,7 +1,19 @@
-import { money, type Quote } from './model'
+import { money, type Address, type Quote } from './model'
 
-export function whatsappOrderUrl(number: string, quote: Quote, code: string) {
+export function whatsappOrderUrl(
+  number: string,
+  quote: Quote,
+  code: string,
+  address: Address,
+) {
   if (!/^[1-9]\d{8,14}$/.test(number) || !quote.items.length) return
+  const { name, phone, street, city, state, pin } = address
+  if (
+    ![name, street, city, state].every((value) => value.trim()) ||
+    !/^[6-9]\d{9}$/.test(phone) ||
+    !/^[1-9]\d{5}$/.test(pin)
+  )
+    return
   const message = [
     'Hi Kusuma! I’d like to order:',
     '',
@@ -16,6 +28,12 @@ export function whatsappOrderUrl(number: string, quote: Quote, code: string) {
       : []),
     'Delivery: ' + (quote.shipping ? money(quote.shipping) : 'Free'),
     '*Total: ' + money(quote.total) + '*',
+    '',
+    '*Delivery details*',
+    'Name: ' + name.trim(),
+    'Mobile: +91 ' + phone,
+    'Address: ' + street.trim(),
+    `${city.trim()}, ${state.trim()} – ${pin}`,
     '',
     'Please confirm availability and the final amount, then send your payment QR code or UPI number.',
   ].join('\n')

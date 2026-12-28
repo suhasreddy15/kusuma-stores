@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 type Snapshot = {
   localPreview: boolean
+  cataloguePreview: boolean
   checkout: { missing: string[]; testMode: boolean }
   version: number
   content: Store
@@ -715,7 +716,11 @@ function Analytics({ data, run }: { data: Snapshot; run: Run }) {
           ? 'Local preview · Products, orders and uploads are saved on this computer only.'
           : 'Connected to PostgreSQL · Changes are saved to the configured database.'}
       </p>
-      {data.checkout.missing.length && data.content.settings.whatsapp ? (
+      {data.cataloguePreview ? (
+        <p>
+          Catalogue preview · Ordering and customer submissions are disabled.
+        </p>
+      ) : data.checkout.missing.length && data.content.settings.whatsapp ? (
         <section>
           <h3>WhatsApp orders</h3>
           <p>

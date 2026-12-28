@@ -81,6 +81,14 @@ export async function GET(req: Request, ctx: Context) {
 export async function POST(req: Request, ctx: Context) {
   try {
     const { action } = await ctx.params
+    if (
+      process.env.CATALOGUE_PREVIEW === '1' &&
+      !protectedActions.has(action) &&
+      action !== 'login' &&
+      action !== 'logout'
+    ) {
+      return json({ error: 'This catalogue is for preview only.' }, 403)
+    }
     if (action === 'webhook') {
       await webhook(
         (await readBody(req, 3000000)).toString('utf8'),
@@ -117,7 +125,10 @@ export async function POST(req: Request, ctx: Context) {
         // Never skip the login limit or expose database details during an outage.
         console.error('Admin sign-in could not reach the rate limit store.')
         return json(
-          { error: 'Admin sign-in is temporarily unavailable. Your password has not been checked.' },
+          {
+            error:
+              'Admin sign-in is temporarily unavailable. Your password has not been checked.',
+          },
           503,
         )
       }

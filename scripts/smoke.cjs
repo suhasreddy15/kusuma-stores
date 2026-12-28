@@ -84,12 +84,34 @@ assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
       )
     await page.screenshot({ path: '.local/product-count.png' })
     await btn('Open shopping bag, 2 items').click()
-    const link = page.getByRole('link', { name: 'Confirm with WhatsApp' })
-    await link.or(btn('Checkout')).waitFor()
-    if (await link.isVisible()) {
-      const url = new URL(await link.getAttribute('href'))
+    const delivery = btn('Add delivery details')
+    await delivery.or(btn('Checkout')).waitFor()
+    if (await delivery.isVisible()) {
+      await delivery.click()
+      const confirm = btn('Confirm with WhatsApp')
+      await page.evaluate(() => {
+        window.open = (url) => {
+          window.draft = url
+        }
+      })
+      await confirm.click()
+      assert.equal(await page.evaluate(() => window.draft), undefined)
+      for (const [name, value] of Object.entries({
+        name: 'Test Customer',
+        phone: '9000000000',
+        street: 'Flat #2, Rose & Lily Road',
+        city: 'Udupi',
+        state: 'Karnataka',
+        pin: '576101',
+      }))
+        await page.locator('dialog [name=' + name + ']').fill(value)
+      await confirm.click()
+      const url = new URL(await page.evaluate(() => window.draft))
       assert.equal(url.origin, 'https://wa.me')
       assert.match(url.searchParams.get('text'), /2 × ₹699 = ₹1,398/)
+      assert.ok(
+        url.searchParams.get('text').includes('Flat #2, Rose & Lily Road'),
+      )
       await btn('Close').click()
     } else {
       await btn('Checkout').click()

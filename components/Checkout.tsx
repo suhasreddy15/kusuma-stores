@@ -1,6 +1,5 @@
 'use client'
 import { Flower2 } from 'lucide-react'
-import { motion, useReducedMotion } from 'framer-motion'
 import { money } from '@/lib/model'
 
 export type Receipt = {
@@ -23,46 +22,29 @@ export function Confirmation({
   busy: boolean
   note: React.ReactNode
 }) {
-  const reduced = useReducedMotion()
   return (
     <section className="order-confirmation stack" role="status">
       {order.confirmed && (
         <div className="celebrate" aria-hidden="true">
-          {!reduced &&
-            Array.from({ length: 30 }, (_, i) => {
-              const angle = ((i % 15) * 2 * Math.PI) / 15
-              const distance = i < 15 ? 78 : 116
-              return (
-                <motion.i
-                  key={i}
-                  style={{
-                    background: ['#cf446f', '#df9a26', '#944679', '#698249'][
-                      i % 4
-                    ],
-                  }}
-                  initial={{ x: 0, y: 0, rotate: 0, scale: 0, opacity: 0 }}
-                  animate={{
-                    x: Math.cos(angle) * distance,
-                    y: Math.sin(angle) * distance * 0.66,
-                    rotate: angle * 100,
-                    scale: [0, 1.15, 1, 0.4],
-                    opacity: [0, 1, 1, 0],
-                  }}
-                  transition={{
-                    duration: 1.45,
-                    delay: i < 15 ? 0.12 : 0.38,
-                    ease: 'easeOut',
-                  }}
-                />
-              )
-            })}
-          <motion.div
-            initial={reduced ? false : { scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ type: 'spring', bounce: 0.56, duration: 0.7 }}
-          >
+          {Array.from({ length: 30 }, (_, i) => {
+            const angle = ((i % 15) * 2 * Math.PI) / 15
+            const distance = i < 15 ? 78 : 116
+            return (
+              <i
+                key={i}
+                style={{
+                  background: ['#cf446f', '#df9a26', '#944679', '#698249'][
+                    i % 4
+                  ],
+                  transform: `translate(${Math.cos(angle) * distance}px, ${Math.sin(angle) * distance * 0.66}px) rotate(${angle * 100}deg)`,
+                  animationDelay: i < 15 ? '120ms' : '380ms',
+                }}
+              />
+            )
+          })}
+          <div>
             <Flower2 />
-          </motion.div>
+          </div>
         </div>
       )}
       <h2>

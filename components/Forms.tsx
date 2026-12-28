@@ -892,40 +892,76 @@ export function Cart({
   // Retrying a quote cannot enable a missing payment provider.
   const paused = !offline && !payments
   const whatsappOnly = paused && !!s.settings.whatsapp
-  const orderLink =
-    whatsappOnly && quote && !quoteError
-      ? whatsappOrderUrl(s.settings.whatsapp, quote, code)
-      : undefined
+  const whatsappAction = quoteError ? (
+    <button
+      className="pill checkout-action"
+      type="button"
+      onClick={() => retry((n) => n + 1)}
+    >
+      Retry price check
+    </button>
+  ) : !quote ? (
+    <button className="pill checkout-action" type="button" disabled>
+      Checking prices…
+    </button>
+  ) : stage === 'bag' ? (
+    <button
+      type="button"
+      className="pill checkout-action"
+      onClick={() => step('checkout')}
+    >
+      Add delivery details
+    </button>
+  ) : (
+    <button className="pill checkout-action whatsapp-order" type="submit">
+      <MessageCircle aria-hidden="true" />
+      Confirm with WhatsApp
+    </button>
+  )
   return (
     <div className="stack bag" ref={content}>
-      {whatsappOnly ? (
+      {whatsappOnly && stage === 'checkout' ? (
+        <form
+          className="checkout-layout"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!quote || quoteError) return
+            const url = whatsappOrderUrl(
+              s.settings.whatsapp,
+              quote,
+              code,
+              address,
+            )
+            if (!url) {
+              say('Check your contact and delivery details before continuing.')
+              return
+            }
+            say('')
+            window.open(url, '_blank', 'noopener,noreferrer')
+          }}
+        >
+          {order}
+          <div className="checkout-details">
+            <DeliveryFields
+              value={address}
+              onChange={(address) => setDelivery({ selected, address })}
+            />
+          </div>
+          <div className="checkout-payment stack">
+            <p className="text-sm">
+              WhatsApp will open with your items, name, mobile number and
+              delivery address. Review the message, then tap Send.
+            </p>
+            {note && <output role="alert">{note}</output>}
+            {whatsappAction}
+          </div>
+        </form>
+      ) : whatsappOnly ? (
         <>
           {order}
-          {orderLink ? (
-            <a
-              className="pill checkout-action whatsapp-order"
-              href={orderLink}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <MessageCircle aria-hidden="true" />
-              Confirm with WhatsApp
-            </a>
-          ) : quoteError ? (
-            <button
-              className="pill checkout-action"
-              type="button"
-              onClick={() => retry((n) => n + 1)}
-            >
-              Retry price check
-            </button>
-          ) : (
-            <button className="pill checkout-action" type="button" disabled>
-              Checking prices…
-            </button>
-          )}
+          {whatsappAction}
           <p className="text-center text-sm">
-            Review and send your cart in WhatsApp. We’ll confirm your order and
+            Next, confirm your order on WhatsApp. We’ll check availability and
             reply with a payment QR code or UPI number.
           </p>
         </>

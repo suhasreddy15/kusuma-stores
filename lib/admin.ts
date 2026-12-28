@@ -69,6 +69,7 @@ export async function dashboard() {
   ])
   return {
     localPreview: local(),
+    cataloguePreview: process.env.CATALOGUE_PREVIEW === '1',
     checkout: { missing: missingCheckoutSettings(), testMode: testMode() },
     version,
     content,

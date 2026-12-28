@@ -294,7 +294,24 @@ nav {
   width: 100%;
   height: 9rem;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .panel, .added-toast, .floating-bag, .hero > div {
+    animation: rise 250ms ease-out;
+  }
+  .celebrate i {
+    animation: petal 1.45s ease-out both;
+  }
+}
+@keyframes rise {
+  from { transform: translateY(8px); opacity: 0; }
+}
+@keyframes petal {
+  from { transform: translate(0, 0) scale(0); opacity: 0; }
+  30%, 70% { opacity: 1; }
+  to { opacity: 0; }
+}
 .celebrate i {
+  opacity: 0;
   position: absolute;
   width: 7px;
   height: 13px;
@@ -744,6 +761,16 @@ footer {
 }
 footer > a {
   width: 83%;
+}
+.portfolio-footer {
+  grid-template-columns: 26% 17% 35% 22%;
+}
+.portfolio-footer .footer-contact {
+  max-width: 100%;
+  min-height: 2.3em;
+}
+.portfolio-footer .footer-contact:hover {
+  text-decoration: underline;
 }
 footer > div {
   display: flex;
@@ -1495,6 +1522,20 @@ dialog:has(.checkout-layout) .panel {
     grid-column: span 2;
     width: 13em;
     justify-self: center;
+  }
+  .portfolio-footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .portfolio-footer > a {
+    grid-column: auto;
+  }
+  .portfolio-footer > div {
+    align-items: center;
+    font-size: max(14px, 1em);
+  }
+  .portfolio-footer p {
+    border: none;
+    padding: 0;
   }
   footer p {
     font-size: 1.48em;
