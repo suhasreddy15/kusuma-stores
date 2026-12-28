@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation'
 import {
   ChevronDown,
   Gift,
+  MessageCircle,
   Minus,
   Plus,
   Smartphone,
@@ -23,6 +24,7 @@ import DeliveryFields, {
 import OrderTotals from './OrderTotals'
 import { auth, googleSignInAvailable, message, request } from '@/lib/client'
 import { checkoutAttempt } from '@/lib/checkout-attempt'
+import { whatsappOrderUrl } from '@/lib/whatsapp-order'
 import type { PaymentState } from '@/lib/orders'
 import {
   Address,
@@ -510,7 +512,11 @@ export function Cart({
   const { lines, change, clear } = useBag()
   const [code, coupon] = useState(''),
     [entry, type] = useState(''),
-    [quote, price] = useState<Quote>(),
+    [pricedBag, price] = useState<{
+      lines: typeof lines
+      code: string
+      quote: Quote
+    }>(),
     [expanded, showAll] = useState(false),
     [giftOpen, setGiftOpen] = useState(false),
     [attempt, retry] = useState(0),
@@ -560,7 +566,7 @@ export function Cart({
     if (lines.length && !offline)
       request<Quote>('quote', { lines, code })
         .then((r) => {
-          if (active) price(r)
+          if (active) price({ lines, code, quote: r })
         })
         .catch((e) => {
           if (active) setQuoteError(message(e))
@@ -637,7 +643,11 @@ export function Cart({
         </Link>
       </div>
     )
-  let totals = offline ? undefined : quote
+  const quote =
+    !offline && pricedBag?.lines === lines && pricedBag.code === code
+      ? pricedBag.quote
+      : undefined
+  let totals = quote
   let estimateError = ''
   if (!totals) {
     try {
@@ -881,9 +891,45 @@ export function Cart({
   )
   // Retrying a quote cannot enable a missing payment provider.
   const paused = !offline && !payments
+  const whatsappOnly = paused && !!s.settings.whatsapp
+  const orderLink =
+    whatsappOnly && quote && !quoteError
+      ? whatsappOrderUrl(s.settings.whatsapp, quote, code)
+      : undefined
   return (
     <div className="stack bag" ref={content}>
-      {stage === 'bag' ? (
+      {whatsappOnly ? (
+        <>
+          {order}
+          {orderLink ? (
+            <a
+              className="pill checkout-action whatsapp-order"
+              href={orderLink}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <MessageCircle aria-hidden="true" />
+              Confirm with WhatsApp
+            </a>
+          ) : quoteError ? (
+            <button
+              className="pill checkout-action"
+              type="button"
+              onClick={() => retry((n) => n + 1)}
+            >
+              Retry price check
+            </button>
+          ) : (
+            <button className="pill checkout-action" type="button" disabled>
+              Checking prices…
+            </button>
+          )}
+          <p className="text-center text-sm">
+            Review and send your cart in WhatsApp. We’ll confirm your order and
+            reply with a payment QR code or UPI number.
+          </p>
+        </>
+      ) : stage === 'bag' ? (
         <>
           {order}
           {paused && (

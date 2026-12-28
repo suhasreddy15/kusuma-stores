@@ -84,15 +84,24 @@ assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
       )
     await page.screenshot({ path: '.local/product-count.png' })
     await btn('Open shopping bag, 2 items').click()
-    await btn('Checkout').click()
-    await page.locator('.bag-line strong').getByText('₹1,398').waitFor()
+    const link = page.getByRole('link', { name: 'Confirm with WhatsApp' })
+    await link.or(btn('Checkout')).waitFor()
+    if (await link.isVisible()) {
+      const url = new URL(await link.getAttribute('href'))
+      assert.equal(url.origin, 'https://wa.me')
+      assert.match(url.searchParams.get('text'), /2 × ₹699 = ₹1,398/)
+      await btn('Close').click()
+    } else {
+      await btn('Checkout').click()
+      await page.locator('.bag-line strong').getByText('₹1,398').waitFor()
+    }
     if (await btn('Contact Kusuma').isVisible()) {
       assert.equal(await btn('Retry checkout').count(), 0)
       await btn('Contact Kusuma').click()
       await btn('Send enquiry').waitFor()
       await btn('Close').click()
       await page.setViewportSize({ width: 390, height: 844 })
-    } else {
+    } else if (await page.locator('dialog[open]').count()) {
       await page.getByText('Delivery within India').waitFor()
       assert((await page.locator('dialog input:invalid').count()) > 0)
       await page.setViewportSize({ width: 390, height: 844 })

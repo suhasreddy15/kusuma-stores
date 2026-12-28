@@ -1029,6 +1029,13 @@ label:has(> :required)::before,
   justify-content: center;
   min-height: 44px;
 }
+.bag .whatsapp-order {
+  background: #19603b;
+  text-align: center;
+}
+.bag .whatsapp-order:hover {
+  background: #11492d;
+}
 .bag .coupon {
   gap: 0.6em;
 }

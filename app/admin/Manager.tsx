@@ -715,7 +715,16 @@ function Analytics({ data, run }: { data: Snapshot; run: Run }) {
           ? 'Local preview · Products, orders and uploads are saved on this computer only.'
           : 'Connected to PostgreSQL · Changes are saved to the configured database.'}
       </p>
-      {data.checkout.missing.length ? (
+      {data.checkout.missing.length && data.content.settings.whatsapp ? (
+        <section>
+          <h3>WhatsApp orders</h3>
+          <p>
+            Customers send their carts to +{data.content.settings.whatsapp}.
+            Confirm stock and totals before sharing payment details. These chats
+            don’t create orders here or reserve stock.
+          </p>
+        </section>
+      ) : data.checkout.missing.length ? (
         <section>
           <h3>Online checkout is paused</h3>
           <p>
