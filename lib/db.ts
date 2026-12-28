@@ -2,7 +2,8 @@ import { databaseUrl, openPostgres } from './postgres'
 import type { PGlite } from '@electric-sql/pglite'
 import { mkdir, readFile } from 'node:fs/promises'
 import seed from '@/data/store.json'
-import type { Review, Store } from './model'
+import { catalog } from './schema'
+import type { Store } from './model'
 export type Query = <T = Record<string, unknown>>(
   text: string,
   values?: unknown[],
@@ -41,12 +42,6 @@ export async function embedded(path?: string): Promise<Database> {
       JSON.stringify(seed),
     ])
   }
-  await db.exec(
-    await readFile(
-      process.cwd() + '/supabase/migrations/003_phone.sql',
-      'utf8',
-    ),
-  )
   return { query, transaction: (fn) => db.transaction((tx) => fn(wrap(tx))) }
 }
 async function connect(): Promise<Database & { close?: () => Promise<void> }> {
@@ -91,18 +86,22 @@ export function database() {
     throw e
   }))
 }
-export async function readStore(q: Query, lock = false) {
+export async function rawStore(q: Query, lock = false) {
   const [result] = await q<{ version: number; content: Store }>(
     'select * from boutique.store where id=1' + (lock ? ' for update' : ''),
   )
   if (!result) throw Error('Store needs initial seed')
+  return result
+}
+export async function readStore(q: Query) {
+  const result = await rawStore(q)
   const settings = result.content.settings
   const useSeedContacts =
     !Object.hasOwn(settings, 'phone') ||
     !(settings.email || settings.phone || settings.whatsapp)
   return {
     ...result,
-    content: {
+    content: catalog.parse({
       ...result.content,
       settings: {
         ...settings,
@@ -111,88 +110,34 @@ export async function readStore(q: Query, lock = false) {
         whatsapp:
           settings.whatsapp || (useSeedContacts ? seed.settings.whatsapp : ''),
       },
-    },
+    }),
   }
 }
-export async function writeStore(q: Query, store: Store) {
+export async function writeStore(q: Query, store: Store, previous: Store) {
+  // Preserve unrelated fields in existing shared records, but never send them to clients.
+  const existing = new Map(previous.products.map((p) => [p.id, p]))
+  const content = {
+    ...previous,
+    ...store,
+    home: { ...previous.home, ...store.home },
+    images: { ...previous.images, ...store.images },
+    settings: { ...previous.settings, ...store.settings },
+    products: store.products.map((p) => ({ ...existing.get(p.id), ...p })),
+  }
   await q(
     'update boutique.store set content=$1::text::jsonb,version=version+1 where id=1',
-    [JSON.stringify(store)],
+    [JSON.stringify(content)],
   )
 }
-export async function readPublic({ includeReviews = true } = {}) {
-  let content: Store = seed,
-    reviews: Review[] = [],
-    offline = false
+export async function readPublic() {
+  let store: Store
   try {
-    const { query } = await database()
-    content = (await readStore(query)).content
-    if (includeReviews) {
-      try {
-        reviews = await query<Review>(
-          'select id,product,name,rating,body,reply,approved from boutique.reviews where approved order by created desc',
-        )
-      } catch {
-        console.error(
-          'Could not load customer reviews. Check the reviews migration.',
-        )
-      }
-    }
-  } catch (error) {
-    offline = true
-    console.error(
-      'Read-only storefront. Check the PostgreSQL connection, migrations and seed.',
-      databaseUrl() || local()
-        ? ((error as { code?: string })?.code ?? 'Database unavailable')
-        : 'Missing DATABASE_URL',
-    )
+    store = (await readStore((await database()).query)).content
+  } catch {
+    console.error('Portfolio unavailable. Using the bundled collection.')
+    store = catalog.parse(seed)
   }
-  const { coupons, products, ...rest } = content
   return {
-    reviews,
-    store: { ...rest, products: products.filter((p) => p.published) },
-    offline,
-    payments: !offline && canPay(),
-    testMode: testMode(),
-    notifications: !offline && canNotify(),
+    store: { ...store, products: store.products.filter((p) => p.published) },
   }
-}
-export function testMode() {
-  return process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') ?? false
-}
-export function webhookSecret() {
-  const value = process.env.RAZORPAY_WEBHOOK_SECRET
-  return value?.trim() &&
-    value !== process.env.RAZORPAY_KEY_SECRET &&
-    !/^https?:\/\//i.test(value.trim())
-    ? value
-    : undefined
-}
-// Only the authenticated dashboard receives the setting names.
-export function missingCheckoutSettings() {
-  const missing: string[] = []
-  if (
-    !testMode() &&
-    (local() || !process.env.RAZORPAY_KEY_ID?.startsWith('rzp_live_'))
-  )
-    missing.push('RAZORPAY_KEY_ID')
-  if (!process.env.RAZORPAY_KEY_SECRET?.trim())
-    missing.push('RAZORPAY_KEY_SECRET')
-  if (!webhookSecret()) missing.push('RAZORPAY_WEBHOOK_SECRET')
-  if (!local()) {
-    if (!databaseUrl()) missing.push('PostgreSQL connection')
-    if (!process.env.CRON_SECRET?.trim()) missing.push('CRON_SECRET')
-  }
-  return missing
-}
-export function canPay() {
-  return missingCheckoutSettings().length === 0
-}
-export function canNotify() {
-  return Boolean(
-    process.env.WHATSAPP_TOKEN &&
-    process.env.WHATSAPP_PHONE_ID &&
-    process.env.WHATSAPP_TEMPLATE &&
-    process.env.WHATSAPP_VERSION,
-  )
 }

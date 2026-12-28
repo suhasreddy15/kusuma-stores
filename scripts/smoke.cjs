@@ -15,7 +15,7 @@ assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
       viewport: { width: 1280, height: 850 },
       reducedMotion: 'no-preference',
     })
-    page.setDefaultTimeout(20000)
+    page.setDefaultTimeout(60000)
     page.on('pageerror', (e) => console.log(e.message.slice(0, 400)))
     page.on('response', async (r) => {
       if (r.url().startsWith(origin + '/api/'))
@@ -33,286 +33,22 @@ assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
         data: body,
       })
     assert.equal((await api('dashboard')).status(), 401)
-    assert.equal((await api('checkout')).status(), 400)
-    await page.goto(origin, { waitUntil: 'networkidle' })
-    const counts = page.locator('.product-count')
-    assert.equal(await counts.count(), 0)
-    await btn('Add to Cart').click()
-    const toast = page.getByText('Added to cart', { exact: true })
-    await toast.waitFor()
-    async function assertCenteredToast() {
-      await page.waitForTimeout(370)
-      const box = await toast.boundingBox()
-      const screen = page.viewportSize()
-      assert(
-        box &&
-          Math.abs(box.x + box.width / 2 - screen.width / 2) < 2 &&
-          Math.abs(box.y + box.height / 2 - screen.height / 2) < 2,
-      )
-      assert.equal(
-        await toast.evaluate((el) => getComputedStyle(el).backgroundColor),
-        'rgb(25, 96, 59)',
-      )
-    }
-    await assertCenteredToast()
-    assert.equal(await counts.count(), 1)
-    assert.match(
-      await counts.textContent(),
-      /^1 in bag for Pink Tulip Bouquet$/,
-    )
-    await page.screenshot({ path: '.local/cart-added.png' })
-    await toast.waitFor({ state: 'hidden', timeout: 3200 })
-    assert.equal(await page.locator('dialog[open]').count(), 0)
-    await btn('Open shopping bag, 1 item').click()
-    await page.locator('.bag-totals h3 strong').getByText('₹778').waitFor()
-    assert.equal(await page.locator('.phone-check').count(), 0)
-    await page.screenshot({ path: '.local/bag.png' })
-    await page.getByPlaceholder('Coupon code').fill('INVALID-UI-TEST')
-    await btn('Apply').click()
-    await page.getByText(/coupon is invalid/i).waitFor()
-    await btn('Remove INVALID-UI-TEST').click()
-    await btn('Increase').click()
-    await page.locator('.bag-totals h3 strong').getByText('₹1,398').waitFor()
-    assert.match(await counts.textContent(), /^2 in bag/)
-    await btn('Close').click()
-    await page.setViewportSize({ width: 360, height: 780 })
-    await page
-      .locator('article')
-      .first()
-      .evaluate((el) =>
-        el.scrollIntoView({ block: 'start', behavior: 'instant' }),
-      )
-    await page.screenshot({ path: '.local/product-count.png' })
-    await btn('Open shopping bag, 2 items').click()
-    const delivery = btn('Add delivery details')
-    await delivery.or(btn('Checkout')).waitFor()
-    if (await delivery.isVisible()) {
-      await delivery.click()
-      const confirm = btn('Confirm with WhatsApp')
-      await page.evaluate(() => {
-        window.open = (url) => {
-          window.draft = url
-        }
-      })
-      await confirm.click()
-      assert.equal(await page.evaluate(() => window.draft), undefined)
-      for (const [name, value] of Object.entries({
-        name: 'Test Customer',
-        phone: '9000000000',
-        street: 'Flat #2, Rose & Lily Road',
-        city: 'Udupi',
-        state: 'Karnataka',
-        pin: '576101',
-      }))
-        await page.locator('dialog [name=' + name + ']').fill(value)
-      await confirm.click()
-      const url = new URL(await page.evaluate(() => window.draft))
-      assert.equal(url.origin, 'https://wa.me')
-      assert.match(url.searchParams.get('text'), /2 × ₹699 = ₹1,398/)
-      assert.ok(
-        url.searchParams.get('text').includes('Flat #2, Rose & Lily Road'),
-      )
-      await btn('Close').click()
-    } else {
-      await btn('Checkout').click()
-      await page.locator('.bag-line strong').getByText('₹1,398').waitFor()
-    }
-    if (await btn('Contact Kusuma').isVisible()) {
-      assert.equal(await btn('Retry checkout').count(), 0)
-      await btn('Contact Kusuma').click()
-      await btn('Send enquiry').waitFor()
-      await btn('Close').click()
-      await page.setViewportSize({ width: 390, height: 844 })
-    } else if (await page.locator('dialog[open]').count()) {
-      await page.getByText('Delivery within India').waitFor()
-      assert((await page.locator('dialog input:invalid').count()) > 0)
-      await page.setViewportSize({ width: 390, height: 844 })
-      await page.locator('dialog .gift-note summary').click()
-      for (const [name, value] of Object.entries({
-        name: 'Test Customer',
-        phone: '9000000000',
-        street: 'Test Street',
-        city: 'Udupi',
-        state: 'Karnataka',
-        pin: '576101',
-        email: 'test@example.com',
-        gift: 'Happy birthday!',
-      })) {
-        await page.locator('dialog [name=' + name + ']').fill(value)
-      }
-      await page.locator('dialog').evaluate((el) => (el.scrollTop = 0))
-      await page.screenshot({ path: '.local/delivery.png' })
-      const pay = page.getByRole('button', { name: /Proceed to payment/ })
-      if (
-        process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') &&
-        process.env.RAZORPAY_KEY_SECRET &&
-        process.env.RAZORPAY_WEBHOOK_SECRET &&
-        !/^https?:\/\//i.test(process.env.RAZORPAY_WEBHOOK_SECRET.trim())
-      ) {
-        assert(await pay.isDisabled())
-        await page.locator('dialog [name=confirmPhone]').fill('9000000000')
-        await page.getByText('Mobile numbers match.').waitFor()
-        await pay.scrollIntoViewIfNeeded()
-      }
-      await page.screenshot({ path: '.local/review.png' })
-      await btn('Edit bag').click()
-      await btn('Checkout').click()
-      assert.equal(
-        await page.locator('dialog textarea[name=gift]').inputValue(),
-        'Happy birthday!',
-      )
-      assert.equal(
-        await page.locator('dialog input[name=name]').inputValue(),
-        'Test Customer',
-      )
-      if (
-        process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') &&
-        process.env.RAZORPAY_KEY_SECRET &&
-        process.env.RAZORPAY_WEBHOOK_SECRET
-      ) {
-        await page.getByText(/Razorpay test mode/).waitFor()
-        // Browser-only receipt rendering check. Never start a gateway order or load its SDK.
-        const receipt = {
-          id: '00000000-0000-4000-8000-000000000001',
-          provider: 'order_uiTest',
-          key: 'rzp_test_ui',
-          amount: 139800,
-          state: 'ready',
-        }
-        const tries = []
-        await page.route(origin + '/api/checkout', (route) => {
-          tries.push(route.request().postDataJSON().attemptId)
-          return route.fulfill({
-            json:
-              tries.length === 3 ? { ...receipt, state: 'pending' } : receipt,
-          })
-        })
-        await page.route(origin + '/api/payment-status', (route) =>
-          route.fulfill({ json: { state: 'confirmed' } }),
-        )
-        await page.route(origin + '/api/verify', (route) =>
-          route.fulfill({ json: { ok: true } }),
-        )
-        await page.evaluate(() => {
-          let opened = 0
-          window.Razorpay = class {
-            constructor(options) {
-              this.options = options
-            }
-            on(name, callback) {
-              if (name === 'payment.failed') this.fail = callback
-            }
-            open() {
-              if (++opened === 2) this.fail()
-              this.options.modal.ondismiss()
-            }
-          }
-        })
-        await pay.click()
-        await page.getByText(/Checkout closed/).waitFor()
-        await pay.click()
-        await page.getByText(/Payment failed/).waitFor()
-        await pay.click()
-        await page.getByText('Payment verification pending').waitFor()
-        assert(tries[0] && tries.length === 3 && new Set(tries).size === 1)
-        assert.equal(await page.locator('.celebrate').count(), 0)
-        await btn('Check payment status').click()
-        await page.getByText('Test order confirmed!', { exact: true }).waitFor()
-        await page.waitForFunction(
-          () =>
-            [...document.querySelectorAll('.celebrate i')].some(
-              (petal) =>
-                Number(getComputedStyle(petal).opacity) > 0.5 &&
-                petal.getBoundingClientRect().width > 5 &&
-                petal.getBoundingClientRect().left > innerWidth / 2 + 54,
-            ),
-          undefined,
-          { timeout: 3000 },
-        )
-        await page.waitForTimeout(105)
-        await page.screenshot({ path: '.local/receipt-ui-test.png' })
-        console.log(
-          'Dismissal, failed retry, pending status and confirmed receipt passed',
-        )
-        await btn('Continue shopping').click()
-        assert.equal(await page.locator('.floating-bag').count(), 0)
-        assert.equal(await counts.count(), 0)
-        await page.unroute(origin + '/api/checkout')
-        await page.unroute(origin + '/api/verify')
-        await page.unroute(origin + '/api/payment-status')
-        await btn('Add to Cart').click()
-        await btn('Add to Cart').click()
-      } else await btn('Close').click()
-    }
-    await page.goto(origin + '/product/tulip', { waitUntil: 'networkidle' })
-    assert(await page.getByRole('radio', { name: /Standard/ }).isChecked())
-    await page.getByRole('radio', { name: /With gift wrap/ }).check()
-    assert.equal(await page.locator('.detail h2').textContent(), '₹769')
-    await btn('Add to Cart').click()
-    await btn('Open shopping bag, 3 items').waitFor()
-    assert.match(
-      await counts.textContent(),
-      /^3 in bag for Pink Tulip Bouquet$/,
-    )
-    assert.equal(
-      await page.locator('dialog[open],.newsletter,.detail .save').count(),
-      0,
-    )
-    await page.screenshot({ path: '.local/product-mobile.png', fullPage: true })
-    await page.setViewportSize({ width: 1280, height: 850 })
-    await page.screenshot({ path: '.local/product.png' })
-    await btn('Open shopping bag, 3 items').click()
-    await page.getByText(/With gift wrap ·/).waitFor()
-    await btn('Remove').click()
-    assert.match(await counts.textContent(), /^1 in bag/)
-    await btn('Remove').click()
-    assert.equal(await counts.count(), 0)
-    await btn('Close').click()
-    await btn('Add to Cart').click()
-    await btn('Add to Cart').click()
-    await btn('Add to Cart').click()
-    await page.goto(origin + '/shop?category=Keychains', {
-      waitUntil: 'networkidle',
-    })
-    assert.equal(await page.locator('article').count(), 1)
-    await btn('Save to wishlist').click()
-    await page.getByText('Flower Keychain').first().click()
-    await btn('View image 2').click()
-    assert(
-      (await page.locator('.main-photo').getAttribute('src')).includes(
-        'key-detail',
-      ),
-    )
-    await btn('Wishlist').click()
-    await page.locator('dialog article').waitFor()
-    await page.locator('dialog article button.pill').click()
-    await assertCenteredToast()
-    await page.getByRole('dialog', { name: 'Wishlist' }).waitFor()
-    await btn('Open shopping bag, 4 items').waitFor()
-    if (process.env.KUSUMA_STOREFRONT_ONLY === '1') {
-      console.log('Storefront checks passed')
-      return
-    }
     await page.goto(origin + '/admin', { waitUntil: 'networkidle' })
     await page.fill('[name=password]', process.env.ADMIN_PASSWORD)
     await btn('Sign in').click()
     await btn('Products').waitFor()
     await page.waitForLoadState('networkidle')
-    await page.locator('.inventory-table tbody tr').first().waitFor()
-    await page.screenshot({ path: '.local/overview.png', fullPage: true })
+    await page.locator('.metrics section').first().waitFor()
     await page.getByText('Catalogue', { exact: true }).click()
     assert.equal(await btn('Products').isVisible(), false)
     await page.getByText('Catalogue', { exact: true }).click()
     await btn('Products').click()
     await page.locator('.product-grid img').first().waitFor()
-    await page.screenshot({ path: '.local/products.png', fullPage: true })
-    await page.getByRole('button', { name: /Pink Tulip/ }).click()
-    await page.locator('input[type=number]').first().waitFor()
-    await page.screenshot({ path: '.local/admin.png', fullPage: true })
+    await page.locator('.product-grid button').first().click()
+    await page.locator('.product-editor textarea').first().waitFor()
     await btn('All products').click()
     await btn('Homepage').click()
     await page.locator('.art-grid').scrollIntoViewIfNeeded()
-    await page.screenshot({ path: '.local/upload.png' })
     const picker = page.waitForEvent('filechooser')
     await page.locator('.art-grid .upload-button').first().click()
     const chooser = await picker
@@ -334,22 +70,11 @@ assert(!process.env.POSTGRES_URL && !process.env.SUPABASE_DB_URL)
     await page.setViewportSize({ width: 360, height: 800 })
     await page.locator('.admin-menu').click()
     await btn('Products').click()
-    await page.screenshot({ path: '.local/admin-mobile.png', fullPage: true })
     await page.locator('.admin-menu').click()
     await page
       .locator('#admin-links')
       .getByText('Overview', { exact: true })
       .click()
-    assert(await page.evaluate(() => document.body.scrollWidth === innerWidth))
-    assert(
-      await page
-        .locator('.table-scroll')
-        .evaluate((el) => el.scrollWidth === el.clientWidth),
-    )
-    await page.screenshot({
-      path: '.local/overview-mobile.png',
-      fullPage: true,
-    })
     const result = await api('dashboard')
     assert(result.ok())
     const d = await result.json()

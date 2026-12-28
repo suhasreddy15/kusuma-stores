@@ -6,7 +6,7 @@ import { prepareImage } from '../lib/admin'
 import { validatePublicConfig } from '../lib/public-config'
 import { sameOrigin } from '../lib/request'
 import { embedded } from '../lib/db'
-import { POST, GET } from '../app/api/[action]/route'
+import { POST } from '../app/api/[action]/route'
 
 const origin = 'https://store.example.invalid'
 function send(
@@ -72,20 +72,35 @@ test('browser requests require a matching trusted origin, fetch context and host
 })
 
 test('API rejects oversized bodies and malformed input before database access', async () => {
-  assert.equal((await send('quote', 'x'.repeat(65537))).status, 413)
-  assert.equal((await send('quote', '{')).status, 400)
-  assert.equal((await send('quote', '{}', 'text/plain')).status, 415)
+  assert.equal((await send('login', 'x'.repeat(65537))).status, 413)
+  assert.equal((await send('login', '{')).status, 400)
+  assert.equal((await send('login', '{}', 'text/plain')).status, 415)
   assert.equal(
-    (await send('quote', '{}', 'application/json', 'https://other.invalid'))
+    (await send('login', '{}', 'application/json', 'https://other.invalid'))
       .status,
     403,
   )
   assert.equal((await send('unknown')).status, 404)
-  const res = await GET(new Request(origin + '/api/maintenance'), {
-    params: Promise.resolve({ action: 'maintenance' }),
-  })
-  assert.equal(res.status, 401)
-  assert.match(res.headers.get('cache-control') || '', /no-store/)
+  for (const action of [
+    'checkout',
+    'quote',
+    'webhook',
+    'payment-status',
+    'verify',
+    'order',
+    'refund',
+    'track',
+    'account',
+    'profile',
+    'enquiry',
+    'review',
+    'subscribe',
+    'maintenance',
+  ]) {
+    const res = await send(action)
+    assert.equal(res.status, 404, action)
+    assert.match(res.headers.get('cache-control') || '', /no-store/)
+  }
 })
 
 test('image upload verifies actual format, rejects invalid files and strips metadata', async () => {
@@ -127,8 +142,8 @@ test('rate limiting returns a retry interval and generic responses on infrastruc
     delete shared.kusumaDB
     process.env = original
   })
-  for (let i = 0; i < 10; i++) assert.equal((await send('track')).status, 400)
-  const limited = await send('track')
+  for (let i = 0; i < 8; i++) assert.equal((await send('login')).status, 400)
+  const limited = await send('login')
   assert.equal(limited.status, 429)
   assert.equal(limited.headers.get('retry-after'), '600')
   const privateDetail = randomUUID()
@@ -139,7 +154,7 @@ test('rate limiting returns a retry interval and generic responses on infrastruc
     query: unavailable,
     transaction: unavailable,
   })
-  const failed = await send('account')
-  assert.equal(failed.status, 500)
+  const failed = await send('login')
+  assert.equal(failed.status, 503)
   assert(!(await failed.text()).includes(privateDetail))
 })

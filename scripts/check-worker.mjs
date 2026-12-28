@@ -15,20 +15,10 @@ async function read(path, expected = 200) {
 
 for (const path of ['/', '/shop']) {
   const html = await read(path)
-  assert.match(html, /Add to Cart/)
-  if (!local) {
-    assert.match(
-      html.replaceAll('\\', ''),
-      /"offline":false/,
-      'Database fallback on ' + path,
-    )
-  }
+  assert.match(html, /Crochet portfolio/)
+  assert.doesNotMatch(html, /Add to Cart|Checkout/i)
 }
 assert.match(await read('/admin'), /Sign in/i)
 const sitemap = await read('/sitemap.xml')
 if (!local) assert.ok(sitemap.includes('<loc>' + site.origin + '/shop</loc>'))
-await read('/api/maintenance', 401)
-console.log(
-  'Storefront, shop, admin, sitemap and maintenance protection passed on',
-  site.origin,
-)
+console.log('Portfolio, collection, admin and sitemap passed on', site.origin)

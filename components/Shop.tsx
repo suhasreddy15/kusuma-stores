@@ -2,40 +2,21 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { useEffect, useState, useRef } from 'react'
-import dynamic from 'next/dynamic'
 import {
   ArrowRight,
-  CheckCircle2,
   ChevronDown,
-  Heart,
   Mail,
   Menu,
   MessageCircle,
   Phone,
   Search,
-  ShoppingCart,
   Star,
-  UserRound,
   X,
+  Images,
 } from 'lucide-react'
-import {
-  available,
-  first,
-  maxQuantity,
-  money,
-  Product,
-  PublicStore,
-  Review,
-} from '@/lib/model'
-import { useBag } from '@/lib/cart'
+import type { Product, Store } from '@/lib/model'
 import { useRouter } from 'next/navigation'
-const Account = dynamic(() => import('./Forms').then((m) => m.Account))
-const Cart = dynamic(() => import('./Forms').then((m) => m.Cart))
-const Enquiry = dynamic(() => import('./Forms').then((m) => m.Enquiry))
-const Newsletter = dynamic(() => import('./Forms').then((m) => m.Newsletter))
-const ReviewForm = dynamic(() => import('./Forms').then((m) => m.ReviewForm))
-
-export function Stars({ value }: { value: number }) {
+function Stars({ value }: { value: number }) {
   return (
     <span className="stars" aria-label={value + ' out of 5'}>
       {Array.from({ length: value }, (_, i) => (
@@ -44,49 +25,12 @@ export function Stars({ value }: { value: number }) {
     </span>
   )
 }
-function Social({ settings: s }: { settings: PublicStore['settings'] }) {
-  return (
-    <div className="social">
-      {s.instagram && (
-        <a href={s.instagram} aria-label="Instagram">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <rect x="3" y="3" width="18" height="18" rx="5" />
-            <circle cx="12" cy="12" r="4" />
-            <circle cx="17" cy="7" r=".5" />
-          </svg>
-        </a>
-      )}
-      {s.youtube && (
-        <a href={s.youtube} aria-label="YouTube">
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <path
-              fillRule="evenodd"
-              d="M5 4H19Q23 4 23 12T19 20H5Q1 20 1 12T5 4M10 8V16L17 12Z"
-            />
-          </svg>
-        </a>
-      )}
-      {s.pinterest && (
-        <a href={s.pinterest} aria-label="Pinterest">
-          <b>℗</b>
-        </a>
-      )}
-    </div>
-  )
-}
 function Panel({
   title,
-  shortcut,
   close,
   children,
 }: {
   title: string
-  shortcut?: React.ReactNode
   close: () => void
   children: React.ReactNode
 }) {
@@ -108,7 +52,6 @@ function Panel({
       <div className="panel">
         <div className="flex justify-between items-center mb-5">
           <h2 className="flex-1">{title}</h2>
-          {shortcut}
           <button aria-label="Close" onClick={close}>
             <X />
           </button>
@@ -118,62 +61,190 @@ function Panel({
     </dialog>
   )
 }
-type Props = {
-  preview: boolean
-  store: PublicStore
-  reviews: Review[]
-  page: string
-  id?: string
-  payments: boolean
-  testMode: boolean
-  offline: boolean
-  notifications: boolean
+function openWhatsApp(
+  event: import('react').MouseEvent<HTMLAnchorElement>,
+  phone: string,
+) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  )
+    return
+  event.preventDefault()
+  const encodedPhone = encodeURIComponent(phone)
+  const fallback = window.setTimeout(
+    () =>
+      window.location.assign(
+        'https://web.whatsapp.com/send?phone=' + encodedPhone,
+      ),
+    3000,
+  )
+  window.addEventListener('blur', () => window.clearTimeout(fallback), {
+    once: true,
+  })
+  window.location.assign('whatsapp://send?phone=' + encodedPhone)
 }
-export default function Shop({
-  preview,
-  store: s,
-  reviews,
-  page,
-  id,
-  payments,
-  testMode,
-  offline,
-  notifications,
-}: Props) {
-  const { home: h, settings: t, images: a } = s
-  const bag = useBag(),
-    router = useRouter()
-  const [panel, open] = useState(''),
-    [bagStage, setBagStage] = useState<'bag' | 'checkout'>('bag'),
-    [nav, setNav] = useState(false),
-    [category, select] = useState(''),
-    [query, search] = useState(''),
-    [sort, order] = useState('Featured'),
-    [stock, filter] = useState(false)
-  const product = s.products.find((p) => p.id === id)
-  const count = preview
-    ? 0
-    : bag.lines.reduce((sum, line) => sum + line.quantity, 0)
-  const [added, announce] = useState(0)
-  const removal = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(removal.current), [])
-  const toast = added > 0 && (
-    <div key={added} role="status" className="added-toast">
-      <CheckCircle2 /> Added to cart
+
+function Gallery({
+  pieces,
+  compact = false,
+  close,
+}: {
+  pieces: Product[]
+  compact?: boolean
+  close?: () => void
+}) {
+  return (
+    <div className={compact ? 'cards compact' : 'cards'}>
+      {pieces.map((p) => (
+        <article key={p.id}>
+          <Link href={'/product/' + p.id} prefetch={false} onClick={close}>
+            <div className="product-photo">
+              <Image
+                sizes={
+                  compact
+                    ? '(max-width:350px) 92vw, (max-width:1119px) 44vw, 22vw'
+                    : '(max-width:350px) 92vw, (max-width:1119px) 44vw, (max-width:1500px) 30vw, 450px'
+                }
+                width={480}
+                height={480}
+                src={p.images[0]}
+                alt={p.name}
+              />
+              {p.images.length > 1 && (
+                <span aria-label={p.images.length + ' photos'}>
+                  <Images aria-hidden="true" />
+                  {p.images.length}
+                </span>
+              )}
+            </div>
+            <div className="piece-copy">
+              <small>{p.category}</small>
+              <h3>{p.name}</h3>
+              <p>{p.description}</p>
+              <span>
+                View details <ArrowRight aria-hidden="true" />
+              </span>
+            </div>
+          </Link>
+        </article>
+      ))}
     </div>
   )
-  const saved = s.products.filter((p) => bag.saved.includes(p.id))
-  const [option, choose] = useState(''),
-    [photo, show] = useState(0)
+}
+function Collection({ store: s, close }: { store: Store; close?: () => void }) {
+  const [category, select] = useState(''),
+    [query, search] = useState(''),
+    [sort, setSort] = useState('Featured')
+  const inPanel = !!close
   useEffect(() => {
-    useBag.persist.rehydrate()
-    const params = new URLSearchParams(location.search)
-    select(params.get('category') || '')
-    if (
-      !preview &&
-      (params.has('account') || location.hash.includes('access_token'))
+    if (!inPanel)
+      select(new URLSearchParams(location.search).get('category') || '')
+  }, [inPanel])
+  const term = query.toLowerCase().trim()
+  const results = s.products
+    .filter(
+      (p) =>
+        (!category || category === p.category) &&
+        [p.name, p.category, p.description]
+          .join(' ')
+          .toLowerCase()
+          .includes(term),
     )
-      open('My account')
+    .sort((x, y) =>
+      sort === 'Name'
+        ? x.name.localeCompare(y.name)
+        : Number(y.featured) - Number(x.featured),
+    )
+  const reset = () => {
+    select('')
+    search('')
+    setSort('Featured')
+  }
+  return (
+    <div className="catalog">
+      <div className="filters">
+        <input
+          type="search"
+          placeholder="Search the collection"
+          aria-label="Search collection"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select
+          aria-label="Collection"
+          value={category}
+          onChange={(e) => select(e.target.value)}
+        >
+          <option value="">All collections</option>
+          {s.categories.map((c) => (
+            <option key={c.name}>{c.name}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+        >
+          <option>Featured</option>
+          <option>Name</option>
+        </select>
+      </div>
+      <div className="gallery-summary">
+        <span role="status">
+          {results.length} {results.length === 1 ? 'piece' : 'pieces'}
+          {category ? ' · ' + category : ''}
+        </span>
+        {(category || query || sort !== 'Featured') && (
+          <button className="text-link" onClick={reset}>
+            Clear filters
+          </button>
+        )}
+      </div>
+      {results.length ? (
+        <Gallery pieces={results} close={close} />
+      ) : (
+        <p className="text-center py-6">
+          No pieces found. Try another collection or search term.
+        </p>
+      )}
+    </div>
+  )
+}
+export default function Portfolio({
+  store: s,
+  page,
+  id,
+  sampleTestimonials,
+}: {
+  store: Store
+  page: string
+  id?: string
+  sampleTestimonials: boolean
+}) {
+  const { home: h, settings: t, images: a } = s
+  const router = useRouter()
+  const [panel, open] = useState(''),
+    [nav, setNav] = useState(false),
+    [photo, show] = useState(0)
+  const product = s.products.find((p) => p.id === id)
+  const featured = s.products.filter((p) => p.featured)
+  const related = product
+    ? s.products
+        .filter((p) => p.id !== id)
+        .sort(
+          (x, y) =>
+            Number(y.category === product.category) -
+            Number(x.category === product.category),
+        )
+        .slice(0, 4)
+    : []
+  useEffect(() => {
     const refresh = () => {
       if (!document.hidden) router.refresh()
     }
@@ -183,237 +254,25 @@ export default function Shop({
       clearInterval(timer)
       window.removeEventListener('focus', refresh)
     }
-  }, [router, page, id, preview])
-  function addButton(p: Product, v = first(p)) {
-    if (preview) return null
-    const productCount = bag.lines.reduce(
-      (sum, line) => (line.id === p.id ? sum + line.quantity : sum),
-      0,
-    )
-    const quantity =
-      bag.lines.find((line) => line.id === p.id && line.variant === v.name)
-        ?.quantity ?? 0
-    const full = quantity >= maxQuantity(v)
-    return (
-      <div className="cart-action">
-        <button
-          className="pill"
-          disabled={full}
-          onClick={() => {
-            bag.change({ id: p.id, variant: v.name, quantity: quantity + 1 })
-            clearTimeout(removal.current)
-            announce((n) => n + 1)
-            removal.current = setTimeout(() => announce(0), 2000)
-          }}
-        >
-          {!available(v) ? 'Sold out' : full ? 'Limit reached' : 'Add to Cart'}{' '}
-          <ShoppingCart />
-        </button>
-        {productCount > 0 && (
-          <span className="product-count">
-            {productCount}
-            <span className="sr-only"> in bag for {p.name}</span>
-          </span>
-        )}
-      </div>
-    )
-  }
-  function save(p: Product) {
-    return (
-      <button
-        className="save"
-        aria-label={
-          bag.saved.includes(p.id) ? 'Remove from wishlist' : 'Save to wishlist'
-        }
-        onClick={() => bag.toggle(p.id)}
-      >
-        <Heart fill={bag.saved.includes(p.id) ? 'currentColor' : 'none'} />
-      </button>
-    )
-  }
-  const cards = (list: Product[], home = false) => (
-    <div className="cards">
-      {list.map((p) => {
-        const v = first(p)
-        return (
-          <article key={p.id}>
-            <Link href={'/product/' + p.id} className="block">
-              <div className="product-photo">
-                <Image
-                  sizes="(max-width: 760px) 45vw, (max-width: 1600px) 22vw, 360px"
-                  width={418}
-                  height={418}
-                  src={p.images[0]}
-                  alt={p.name}
-                />
-                <span>{p.category}</span>
-              </div>
-              <h3>{p.name}</h3>
-            </Link>
-            {!home && save(p)}
-            {!preview && (
-              <strong>
-                {v.compareAt > v.price && <del>{money(v.compareAt)} </del>}
-                {money(v.price)}
-              </strong>
-            )}
-            {addButton(p, v)}
-          </article>
-        )
-      })}
-      {!list.length && (
-        <p className="col-span-full text-center py-6">
-          No blooms here yet.{' '}
-          <Link className="underline" href="/shop">
-            {preview ? 'Browse the collection' : 'Browse the shop'}
-          </Link>
-        </p>
-      )}
-    </div>
-  )
-  const results = s.products
-    .filter(
-      (p) =>
-        (!category || category === p.category) &&
-        (!stock || p.variants.some(available)) &&
-        [p.name, p.category, p.description]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.toLowerCase().trim()),
-    )
-    .sort((x, y) =>
-      sort === 'Featured'
-        ? Number(y.featured) - Number(x.featured)
-        : sort === 'Name'
-          ? x.name.localeCompare(y.name)
-          : (first(x).price - first(y).price) * (sort === 'Price ↑' ? 1 : -1),
-    )
-  function catalogue() {
-    return (
-      <div className="catalog">
-        <div className="filters">
-          <input
-            type="search"
-            placeholder="Search flowers & gifts"
-            aria-label={preview ? 'Search collection' : 'Search products'}
-            value={query}
-            onChange={(e) => search(e.target.value)}
-          />
-          <select
-            aria-label="Collection"
-            value={category}
-            onChange={(e) => select(e.target.value)}
-          >
-            <option value="">All collections</option>
-            {s.categories.map((c) => (
-              <option key={c.name}>{c.name}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Sort"
-            value={sort}
-            onChange={(e) => order(e.target.value)}
-          >
-            {(preview
-              ? ['Featured', 'Name']
-              : ['Featured', 'Price ↑', 'Price ↓', 'Name']
-            ).map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </select>
-          {!preview && (
-            <label>
-              <input
-                type="checkbox"
-                checked={stock}
-                onChange={(e) => filter(e.target.checked)}
-              />{' '}
-              Available
-            </label>
-          )}
-        </div>
-        {cards(results)}
-      </div>
-    )
-  }
-  const custom = !preview && (
-    <button className="text-link" onClick={() => open('Custom bouquet')}>
-      Request a custom bouquet <ArrowRight />
-    </button>
-  )
-  const viewBag = () => {
-    setNav(false)
-    setBagStage('bag')
-    open('Shopping bag')
-  }
-  const countLabel = count + (count === 1 ? ' item' : ' items')
-  const about = (
-    <section id="about" className="about">
-      <Image
-        src={a.about}
-        alt="A pair of handmade crochet arrangements"
-        sizes="(max-width: 760px) 38vw, (max-width: 1600px) 33vw, 540px"
-        width={1000}
-        height={667}
-      />
-      <div>
-        <h2>{h.about}</h2>
-        <p>
-          {preview
-            ? 'Kusuma is a collection of handmade crochet pieces. Each flower begins with a loop of yarn and takes shape one petal at a time.'
-            : h.story}
-        </p>
-        {!preview && (
-          <button className="pill" onClick={() => open(h.about)}>
-            Know More <ArrowRight />
-          </button>
-        )}
-      </div>
-    </section>
-  )
-  const wa = t.whatsapp && (
-    <a className="whats" href={'https://wa.me/' + t.whatsapp}>
-      <MessageCircle /> Chat on WhatsApp
-    </a>
-  )
-  const contact = preview ? (
+  }, [router])
+  const contact = (
     <a href="#contact" onClick={() => setNav(false)}>
       Contact
     </a>
-  ) : (
-    <button
-      onClick={() => {
-        open('Contact')
-        setNav(false)
-      }}
-    >
-      Contact
-    </button>
   )
   const links = (
     <>
       <Link href="/">Home</Link>
-      <Link href="/shop">{preview ? 'Collection' : 'Shop'}</Link>
+      <Link href="/shop">Collection</Link>
       <a href="/#about">About</a>
       {contact}
     </>
   )
-  const variant =
-    product &&
-    (product.variants.find((x) => x.name === option) || first(product))
-  const matches = preview ? [] : reviews.filter((x) => x.product === id)
+
   return (
     <div className="store">
       <div className="announcement">
-        {preview ? (
-          <div>Handmade with love ♡ · Crochet portfolio</div>
-        ) : (
-          <div>
-            ♥ &nbsp;{h.announcement} &nbsp;|&nbsp; Free Shipping above{' '}
-            {money(t.freeAbove)}
-          </div>
-        )}
-        {!preview && <Social settings={t} />}
+        <div>{h.announcement} · Crochet portfolio</div>
       </div>
       <header>
         <Link href="/">
@@ -429,15 +288,15 @@ export default function Shop({
         <nav className={nav ? 'expanded' : ''}>
           <Link href="/">Home</Link>
           <div className="menu">
-            <Link href="/shop">{preview ? 'Collection' : 'Shop'}</Link>
+            <Link href="/shop">Collection</Link>
             <button
-              aria-label={preview ? 'Collection menu' : 'Shop menu'}
+              aria-label="Collection menu"
               onClick={() => open('Collections')}
             >
               <ChevronDown />
             </button>
             <div>
-              <Link href="/shop">{preview ? 'View all' : 'Shop all'}</Link>
+              <Link href="/shop">View all</Link>
               {s.categories.map((c) => (
                 <a
                   key={c.name}
@@ -446,50 +305,23 @@ export default function Shop({
                   {c.name}
                 </a>
               ))}
-              {custom}
             </div>
           </div>
           <a href="/#about" onClick={() => setNav(false)}>
             About
           </a>
-          {!preview && (
-            <a href="/#reviews" onClick={() => setNav(false)}>
-              Reviews
-            </a>
-          )}
           {contact}
         </nav>
         <div className="tools">
           <button
             aria-label="Search"
             onClick={() => {
-              select('')
+              setNav(false)
               open('Search')
             }}
           >
             <Search />
           </button>
-          {!preview && (
-            <button aria-label="Account" onClick={() => open('My account')}>
-              <UserRound />
-            </button>
-          )}
-          <button
-            aria-label="Wishlist"
-            onClick={() => {
-              setNav(false)
-              open('Wishlist')
-            }}
-          >
-            <Heart />
-            {saved.length > 0 && <i>{saved.length}</i>}
-          </button>
-          {!preview && (
-            <button aria-label="Shopping bag" onClick={viewBag}>
-              <ShoppingCart />
-              <i>{count}</i>
-            </button>
-          )}
           <button
             className="mobile"
             aria-label="Menu"
@@ -499,22 +331,6 @@ export default function Shop({
           </button>
         </div>
       </header>
-      {!preview && (
-        <span className="sr-only" role="status">
-          Shopping bag, {countLabel}
-        </span>
-      )}
-      {!panel && toast}
-      {count > 0 && !panel && (
-        <button
-          className="floating-bag"
-          onClick={viewBag}
-          aria-label={'Open shopping bag, ' + countLabel}
-        >
-          <ShoppingCart />
-          <span key={count}>{count}</span>
-        </button>
-      )}
       <main>
         {page === 'home' ? (
           <>
@@ -533,7 +349,7 @@ export default function Shop({
                 <h2>{h.subtitle}</h2>
                 <p>{h.intro}</p>
                 <Link className="pill" href="/shop">
-                  {preview ? 'View collection' : h.action} <ArrowRight />
+                  View collection <ArrowRight />
                 </Link>
               </div>
             </section>
@@ -561,18 +377,23 @@ export default function Shop({
               </div>
               <Image unoptimized width={90} height={120} src={a.sprig} alt="" />
             </section>
-            <section className="featured">
-              <h2 className="rule">
-                <span>{preview ? 'Featured pieces' : h.featured}</span>
-              </h2>
-              {cards(
-                s.products.filter((p) => p.featured),
-                true,
-              )}
-            </section>
-            {!preview && (
-              <section id="reviews">
-                <h2 className="rule">{h.reviews}</h2>
+            {featured.length > 0 && (
+              <section className="featured">
+                <h2 className="rule">
+                  <span>Featured pieces</span>
+                </h2>
+
+                <Gallery pieces={featured} compact />
+                <Link href="/shop" className="text-link explore">
+                  View full collection <ArrowRight />
+                </Link>
+              </section>
+            )}
+            {s.testimonials.length > 0 && (
+              <section id="reviews" aria-labelledby="testimonials-heading">
+                <h2 id="testimonials-heading" className="rule">
+                  {sampleTestimonials ? 'Happy Customers' : h.reviews}
+                </h2>
                 <div className="praise">
                   {s.testimonials.map((r, i) => (
                     <figure key={i}>
@@ -584,7 +405,11 @@ export default function Shop({
                         height={120}
                       />
                       <figcaption>
-                        “{r.text}”<cite>– {r.name}</cite>
+                        “{r.text}”
+                        <cite>
+                          – {r.name}
+                          {sampleTestimonials && <small> · Sample</small>}
+                        </cite>
                         <Stars value={r.rating} />
                       </figcaption>
                     </figure>
@@ -592,21 +417,30 @@ export default function Shop({
                 </div>
               </section>
             )}
-            {about}
+            <section id="about" className="about">
+              <Image
+                src={a.about}
+                alt="A pair of handmade crochet arrangements"
+                sizes="(max-width: 760px) 38vw, (max-width: 1600px) 33vw, 540px"
+                width={1000}
+                height={667}
+              />
+              <div>
+                <h2>{h.about}</h2>
+
+                <p>{h.story}</p>
+              </div>
+            </section>
           </>
         ) : page === 'shop' ? (
-          <section className="inside">
-            <h1>{preview ? 'Our collection' : 'Shop our collection'}</h1>
-            {custom}
-            {catalogue()}
+          <section className="inside portfolio-collection">
+            <h1 className="rule">{h.collections}</h1>
+            <Collection store={s} />
           </section>
         ) : (
-          product &&
-          variant && (
+          product && (
             <section className="inside">
-              <Link href="/shop">
-                ← {preview ? 'Collection' : 'All products'}
-              </Link>
+              <Link href="/shop">← Collection</Link>
               <div className="detail">
                 <div>
                   <Image
@@ -618,96 +452,42 @@ export default function Shop({
                     alt={product.name}
                     src={product.images[photo] || product.images[0]}
                   />
-                  <div className={preview ? 'product-thumbnails-hidden' : 'flex gap-2 flex-wrap'}>
-                    {product.images.map((src, i) => (
-                      <button
-                        aria-label={'View image ' + (i + 1)}
-                        key={i}
-                        onClick={() => show(i)}
-                      >
-                        <Image src={src} width={72} height={72} alt="" />
-                      </button>
-                    ))}
-                  </div>
                 </div>
                 <div className="stack relative">
                   <small>{product.category}</small>
                   <h1>{product.name}</h1>
-                  <p className={preview ? 'catalogue-description' : undefined}>{product.description}</p>
-                  {preview && product.images.length > 1 && (<div className="product-views"><small>More views</small><div>{product.images.map((src, i) => <button type="button" key={i} onClick={() => show(i)} aria-label={'View image ' + (i + 1)} aria-pressed={photo === i}><Image src={src} width={112} height={112} alt="" /></button>)}</div></div>)}
-                  {!preview && product.variants.length > 1 && (
-                    <fieldset className="variants">
-                      <legend>Choose an option</legend>
-                      {product.variants.map((v) => (
-                        <label key={v.name}>
-                          <input
-                            type="radio"
-                            name="variant"
-                            value={v.name}
-                            checked={variant.name === v.name}
-                            disabled={!available(v)}
-                            onChange={() => choose(v.name)}
-                          />
-                          {v.name}
-                          <small>
-                            {available(v) ? money(v.price) : 'Sold out'}
-                          </small>
-                        </label>
-                      ))}
-                    </fieldset>
+                  <p className="catalogue-description">{product.description}</p>
+                  {product.images.length > 1 && (
+                    <div className="product-views">
+                      <small>More views</small>
+                      <div>
+                        {product.images.map((src, i) => (
+                          <button
+                            type="button"
+                            key={i}
+                            onClick={() => show(i)}
+                            aria-label={'View image ' + (i + 1)}
+                            aria-pressed={photo === i}
+                          >
+                            <Image src={src} width={112} height={112} alt="" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   )}
-                  {!preview && (
-                    <>
-                      <h2>
-                        {variant.compareAt > variant.price && (
-                          <del>{money(variant.compareAt)} </del>
-                        )}
-                        {money(variant.price)}
-                      </h2>
-                      <p>
-                        {variant.madeToOrder
-                          ? 'Made to order'
-                          : variant.stock + ' in stock'}
-                      </p>
-                    </>
-                  )}
-                  {addButton(product, variant)}
-                  {custom}
                 </div>
               </div>
-              {!preview && <h2>Reviews ({matches.length})</h2>}
-              {matches.map((r) => (
-                <blockquote key={r.id}>
-                  <Stars value={r.rating} /> {r.body} — {r.name}
-                  {r.reply && <p>Kusuma replied “{r.reply}”</p>}
-                </blockquote>
-              ))}
-              {!preview && !offline && (
-                <ReviewForm
-                  id={product.id}
-                  account={() => open('My account')}
-                />
+              {related.length > 0 && (
+                <section className="related">
+                  <h2 className="rule">More pieces</h2>
+                  <Gallery pieces={related} compact />
+                </section>
               )}
             </section>
           )
         )}
       </main>
-      {!preview && page !== 'product' && (
-        <section className="newsletter">
-          <Image src={a.bow} alt="" width={230} height={210} />
-          <div>
-            <h2>{h.newsletter}</h2>
-            <p>{h.invitation}</p>
-          </div>
-          {offline ? (
-            <p>Subscriptions are temporarily unavailable.</p>
-          ) : (
-            <Newsletter />
-          )}
-          <Image src={a.trim} alt="" width={400} height={210} />
-        </section>
-      )}
-      <footer className={preview ? 'portfolio-footer' : undefined}>
+      <footer className="portfolio-footer">
         <Link href="/">
           <Image
             unoptimized
@@ -721,37 +501,23 @@ export default function Shop({
           <h3>Quick Links</h3>
           {links}
         </div>
-        {!preview && (
-          <div>
-            <h3>Customer Care</h3>
-            {s.policies.map((p) => (
-              <button key={p.name} onClick={() => open(p.name)}>
-                {p.name}
-              </button>
-            ))}
-          </div>
-        )}
         <div id="contact">
-          <h3>{preview ? 'Contact' : 'Connect With Us'}</h3>
-          {!preview && <Social settings={t} />}
-          {t.whatsapp ? (
+          <h3>Contact</h3>
+          {t.whatsapp && (
             <a
-              className={preview ? 'footer-contact' : 'whats'}
+              className="footer-contact"
               href={'https://wa.me/' + t.whatsapp}
+              onClick={(event) => openWhatsApp(event, t.whatsapp)}
               aria-label={'Contact us on WhatsApp at +' + t.whatsapp}
             >
               <MessageCircle aria-hidden="true" /> WhatsApp: +{t.whatsapp}
             </a>
-          ) : (
-            !preview && (
-              <button onClick={() => open('Contact')}>Send an enquiry</button>
-            )
           )}
           {t.email && (
             <a className="footer-contact" href={'mailto:' + t.email}>
               <Mail aria-hidden="true" />
               <span>
-                {preview && t.email.endsWith('@gmail.com') ? 'Gmail' : 'Email'}:{' '}
+                {t.email.endsWith('@gmail.com') ? 'Gmail' : 'Email'}:{' '}
                 {t.email.slice(0, t.email.lastIndexOf('@') + 1)}
                 <wbr />
                 {t.email.slice(t.email.lastIndexOf('@') + 1)}
@@ -770,47 +536,16 @@ export default function Shop({
         © {new Date().getFullYear()} Kusuma. All rights reserved. &nbsp; |
         &nbsp; Handmade with love ♡
       </div>
+
       {panel && (
-        <Panel
-          key={panel}
-          title={
-            panel === 'Shopping bag' && bagStage === 'checkout'
-              ? 'Checkout'
-              : panel
-          }
-          close={() => open('')}
-          shortcut={
-            count > 0 && (panel === 'Search' || panel === 'Wishlist') ? (
-              <button
-                className="row mr-5"
-                onClick={viewBag}
-                aria-label={'Open shopping bag, ' + countLabel}
-              >
-                <ShoppingCart />
-                {count}
-              </button>
-            ) : null
-          }
-        >
-          {(panel === 'Wishlist' || panel === 'Search') && toast}
-          {panel === 'Shopping bag' ? (
-            <Cart
-              {...{ s, payments, notifications, testMode, offline }}
-              stage={bagStage}
-              step={setBagStage}
-              openContact={() => open('Contact')}
-              close={() => open('')}
-            />
-          ) : panel === 'My account' ? (
-            offline ? (
-              <p>Account access is temporarily unavailable.</p>
-            ) : (
-              <Account viewBag={viewBag} close={() => open('')} />
-            )
-          ) : panel === 'Search' ? (
-            catalogue()
-          ) : panel === 'Collections' ? (
+        <Panel title={panel} close={() => open('')}>
+          {panel === 'Search' ? (
+            <Collection store={s} close={() => open('')} />
+          ) : (
             <div className="stack">
+              <Link href="/shop" onClick={() => open('')}>
+                View all
+              </Link>{' '}
               {s.categories.map((c) => (
                 <a
                   key={c.name}
@@ -819,31 +554,7 @@ export default function Shop({
                   {c.name}
                 </a>
               ))}
-              {custom}
             </div>
-          ) : panel === 'Wishlist' ? (
-            cards(saved)
-          ) : panel === h.about ? (
-            <div className="stack">
-              <p>{h.story}</p>
-              <p>{h.more}</p>
-              {custom}
-            </div>
-          ) : ['Contact', 'Custom bouquet'].includes(panel) ? (
-            <div className="stack">
-              {wa}
-              {t.email && <a href={'mailto:' + t.email}>{t.email}</a>}
-              {panel === 'Contact' && custom}
-              {offline ? (
-                <p>Enquiries are temporarily unavailable.</p>
-              ) : (
-                <Enquiry custom={panel !== 'Contact'} />
-              )}
-            </div>
-          ) : (
-            <p className="whitespace-pre-line">
-              {s.policies.find((p) => p.name === panel)?.text}
-            </p>
           )}
         </Panel>
       )}

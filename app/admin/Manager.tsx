@@ -2,17 +2,7 @@
 import { useState, useEffect } from 'react'
 import { request, message } from '@/lib/client'
 import PasswordField from '@/components/PasswordField'
-import { mobileNumber } from '@/components/DeliveryFields'
-import OrderTotals from '@/components/OrderTotals'
-import {
-  money,
-  type Address,
-  type Order,
-  type Product,
-  type Store,
-  type Review,
-  type Profile,
-} from '@/lib/model'
+import type { Product, Store } from '@/lib/model'
 import {
   ArrowDown,
   ArrowUp,
@@ -22,38 +12,18 @@ import {
   Menu,
   Trash2,
   Upload,
-  Store as StoreIcon,
-  ShoppingBag,
+  Images,
   Flower2,
   ChartNoAxesColumn,
 } from 'lucide-react'
-type Snapshot = {
-  localPreview: boolean
-  cataloguePreview: boolean
-  checkout: { missing: string[]; testMode: boolean }
-  version: number
-  content: Store
-  orders: Order[]
-  reviews: Review[]
-  enquiries: {
-    id: string
-    email: string
-    custom: boolean
-    resolved: boolean
-    body: string
-    name: string
-  }[]
-  subscriptions: { email: string }[]
-  registrationsAvailable: boolean
-  customers: (Profile & {
-    id: string
-    email: string
-    created: string
-    verification: string
-    provider?: string
-  })[]
-  failed: { id: string; order_id: string; channel: string; event: string }[]
+type Snapshot = { localPreview: boolean; version: number; content: Store }
+function mobileNumber(input: string) {
+  const digits = input.replace(/\D/g, '')
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2)
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1)
+  return digits
 }
+
 type Change = (f: (s: Store) => void) => void
 function Field({
   name,
@@ -66,20 +36,8 @@ function Field({
   update: (v: string | number | boolean) => void
   options?: string[]
 }) {
-  const label =
-    name.replace(/([A-Z])/g, ' $1') +
-    (['price', 'compareAt', 'minimum', 'shipping', 'freeAbove'].includes(name)
-      ? ' (₹)'
-      : '')
-  const mandatory = ![
-    'email',
-    'phone',
-    'whatsapp',
-    'instagram',
-    'youtube',
-    'pinterest',
-    'expires',
-  ].includes(name)
+  const label = name.replace(/([A-Z])/g, ' $1')
+  const mandatory = !['email', 'phone', 'whatsapp'].includes(name)
   if (name === 'phone' && typeof value === 'string')
     return (
       <label>
@@ -95,8 +53,7 @@ function Field({
         />
       </label>
     )
-  const type =
-    typeof value === 'number' ? 'number' : name === 'expires' ? 'date' : 'text'
+  const type = typeof value === 'number' ? 'number' : 'text'
   if (typeof value === 'boolean')
     return (
       <label className="check">
@@ -123,7 +80,6 @@ function Field({
         </select>
       ) : [
           'story',
-          'more',
           'description',
           'text',
           'thanks',
@@ -287,13 +243,6 @@ function Products({ s, edit }: { s: Store; edit: Change }) {
   const visible = s.products.filter((x) =>
     x.name.toLowerCase().includes(search.trim().toLowerCase()),
   )
-  const blank = {
-    name: 'Standard',
-    price: 1,
-    compareAt: 0,
-    stock: 0,
-    madeToOrder: false,
-  }
   return (
     <>
       {!p ? (
@@ -319,7 +268,6 @@ function Products({ s, edit }: { s: Store; edit: Change }) {
                     images: [],
                     published: false,
                     featured: false,
-                    variants: [blank],
                   }),
                 )
                 pick(id)
@@ -343,9 +291,7 @@ function Products({ s, edit }: { s: Store; edit: Change }) {
                   <small data-live={x.published}>
                     {x.published ? 'Published' : 'Draft'}
                   </small>
-                  <strong>
-                    {x.variants.length ? money(x.variants[0].price) : '—'}
-                  </strong>
+                  <small>{x.category}</small>
                 </span>
               </button>
             ))}
@@ -403,32 +349,6 @@ function Products({ s, edit }: { s: Store; edit: Change }) {
             required={!p.images.length}
             update={(url) => change((x) => x.images.push(url))}
           />
-          <h3>Variants and inventory</h3>
-          <small>
-            Set compare at to the original price or 0. Made-to-order options
-            have no stock limit.
-          </small>
-          {p.variants.map((v, j) => (
-            <section key={j}>
-              <Fields
-                row={v}
-                on={(v) => change((x) => Object.assign(x.variants[j], v))}
-              />
-              <Controls
-                i={j}
-                count={p.variants.length}
-                action={(to) => change((x) => move(x.variants, j, to))}
-              />
-            </section>
-          ))}
-          <button
-            className="pill"
-            onClick={() =>
-              change((x) => x.variants.push({ ...blank, name: '' }))
-            }
-          >
-            Add variant
-          </button>
         </div>
       )}
     </>
@@ -437,8 +357,6 @@ function Products({ s, edit }: { s: Store; edit: Change }) {
 const templates = {
   categories: { name: '', image: '' },
   testimonials: { name: '', text: '', rating: 5, image: '' },
-  coupons: { code: '', percent: 10, minimum: 0, expires: '', active: true },
-  policies: { name: '', text: '' },
 }
 function Collection({
   group,
@@ -496,414 +414,29 @@ function Collection({
     </div>
   )
 }
-type Run = (action: string, body: object) => void
-function DeliveryAddress({ address }: { address: Address }) {
-  return (
-    <address className="postal-address">
-      <strong>{address.name}</strong>
-      <span>{address.street}</span>
-      <span>
-        {address.city}, {address.state} – {address.pin}
-      </span>
-      <span>India</span>
-    </address>
-  )
-}
-function Orders({ orders, run }: { orders: Order[]; run: Run }) {
-  const [query, search] = useState('')
-  if (!orders.length) return <p>No orders yet.</p>
-  const term = query.trim().toLowerCase()
-  const phone = term.replace(/\D/g, '')
-  const matches = orders.filter(
-    (o) =>
-      [
-        o.address.name,
-        o.id,
-        o.email,
-        o.address.phone,
-        o.provider,
-        o.payment_id,
-      ].some((value) => value?.toLowerCase().includes(term)) ||
-      (phone.length >= 10 && phone.endsWith(o.address.phone)),
-  )
+function Overview({ data }: { data: Snapshot }) {
+  const { products, categories, testimonials } = data.content
   return (
     <>
-      <input
-        type="search"
-        aria-label="Find an order"
-        className="order-search"
-        placeholder="Search by name, phone, email or order ID"
-        value={query}
-        onChange={(e) => search(e.target.value)}
-      />
-      {!matches.length && <p role="status">No matching orders.</p>}
-      {matches.map((o) => (
-        <Purchase key={o.id} o={o} run={run} />
-      ))}
-    </>
-  )
-}
-function Purchase({ o, run }: { o: Order; run: Run }) {
-  const [tracking, set] = useState(o.tracking)
-  const next = (
-    {
-      Confirmed: 'Preparing',
-      Preparing: 'Shipped',
-      Shipped: 'Delivered',
-    } as Record<string, string>
-  )[o.status]
-  return (
-    <details className="purchase">
-      <summary>
-        <span className="order-who">
-          <strong>{o.address.name}</strong>
-          <small>
-            {new Date(o.created).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-              timeZone: 'Asia/Kolkata',
-            })}{' '}
-            · #{o.id.slice(0, 8)}
-          </small>
-        </span>
-        <span className="order-states">
-          <span>{o.status}</span>
-          <span data-paid={o.payment === 'Paid'}>Payment · {o.payment}</span>
-        </span>
-        <strong>{money(o.quote.total)}</strong>
-        <ChevronDown aria-hidden="true" />
-      </summary>
-      <div className="stack purchase-details">
-        <div className="purchase-columns">
-          <div className="stack">
-            <div className="order-contact">
-              <h3>Contact details</h3>
-              <a href={'tel:+91' + o.address.phone}>+91 {o.address.phone}</a>
-              <a href={'mailto:' + o.email}>{o.email}</a>
-              {o.whatsapp && <small>WhatsApp updates requested</small>}
-            </div>
-            <div>
-              <h3>Delivery address</h3>
-              <DeliveryAddress address={o.address} />
-            </div>
-            {o.gift && (
-              <div>
-                <h3>Gift message</h3>
-                <p className="whitespace-pre-wrap">{o.gift}</p>
-              </div>
-            )}
-          </div>
-          <div className="order-breakdown">
-            <h3>Order summary</h3>
-            {o.quote.items.map((item, i) => (
-              <div className="order-line" key={i}>
-                <span>
-                  {item.name}
-                  <small>
-                    {item.variant} · {item.quantity} × {money(item.price)}
-                  </small>
-                </span>
-                <strong>{money(item.quantity * item.price)}</strong>
-              </div>
-            ))}
-            <OrderTotals quote={o.quote} code={o.code} />
-          </div>
-        </div>
-        <dl className="purchase-ids">
-          <dt>Order ID</dt>
-          <dd>{o.id}</dd>
-          {o.provider && (
-            <>
-              <dt>Razorpay order</dt>
-              <dd>{o.provider}</dd>
-            </>
-          )}
-          {o.payment_id && (
-            <>
-              <dt>Payment ID</dt>
-              <dd>{o.payment_id}</dd>
-            </>
-          )}
-        </dl>
-        {o.tracking && (
-          <a className="underline" href={o.tracking}>
-            Track parcel
-          </a>
-        )}
-        {next === 'Shipped' && (
-          <label>
-            Tracking link
-            <input
-              type="url"
-              value={tracking}
-              onChange={(e) => set(e.target.value)}
-              placeholder="https://…"
-            />
-          </label>
-        )}
-        <div className="row">
-          {next && (
-            <button
-              className="pill"
-              onClick={() => run('order', { id: o.id, status: next, tracking })}
-            >
-              Mark {next}
-            </button>
-          )}
-          {['Awaiting payment', 'Confirmed', 'Preparing'].includes(
-            o.status,
-          ) && (
-            <button
-              onClick={() => {
-                if (
-                  confirm(
-                    'Cancel and release inventory? Refund captured payments separately.',
-                  )
-                )
-                  run('order', { id: o.id, status: 'Cancelled', tracking: '' })
-              }}
-            >
-              Cancel order
-            </button>
-          )}
-          {o.refund_id && <small>Razorpay refund · {o.refund_id}</small>}
-          {o.payment === 'Refund failed' && (
-            <small>
-              Check this refund in Razorpay before taking further action.
-            </small>
-          )}
-          {(['Paid', 'Refund requested'].includes(o.payment) ||
-            (o.payment === 'Refund failed' && o.refund_id)) && (
-            <button
-              onClick={() => {
-                if (
-                  o.refund_id ||
-                  confirm(
-                    'Request a full refund of ' +
-                      money(o.quote.total) +
-                      ' via Razorpay?',
-                  )
-                )
-                  run('refund', { id: o.id })
-              }}
-            >
-              {o.refund_id
-                ? 'Check refund status'
-                : o.payment === 'Paid'
-                  ? 'Refund full amount'
-                  : 'Retry refund request'}
-            </button>
-          )}
-        </div>
-      </div>
-    </details>
-  )
-}
-function Analytics({ data, run }: { data: Snapshot; run: Run }) {
-  const paid = data.orders.filter((o) =>
-    ['Paid', 'Refund requested', 'Refund failed'].includes(o.payment),
-  )
-  const sales = new Map<string, number>()
-  paid.forEach((o) =>
-    o.quote.items.forEach((it) =>
-      sales.set(it.name, (sales.get(it.name) || 0) + it.quantity),
-    ),
-  )
-  const variants = data.content.products.flatMap((p) =>
-    p.variants.map((v) => ({
-      ...v,
-      product: p.name,
-      id: p.id,
-      image: p.images[0],
-    })),
-  )
-  const stock = variants.filter((v) => !v.madeToOrder)
-  return (
-    <div className="stack">
       <p>
         {data.localPreview
-          ? 'Local preview · Products, orders and uploads are saved on this computer only.'
-          : 'Connected to PostgreSQL · Changes are saved to the configured database.'}
+          ? 'Local preview · Changes stay on this computer.'
+          : 'Portfolio connected to PostgreSQL.'}
       </p>
-      {data.cataloguePreview ? (
-        <p>
-          Catalogue preview · Ordering and customer submissions are disabled.
-        </p>
-      ) : data.checkout.missing.length && data.content.settings.whatsapp ? (
-        <section>
-          <h3>WhatsApp orders</h3>
-          <p>
-            Customers send their carts to +{data.content.settings.whatsapp}.
-            Confirm stock and totals before sharing payment details. These chats
-            don’t create orders here or reserve stock.
-          </p>
-        </section>
-      ) : data.checkout.missing.length ? (
-        <section>
-          <h3>Online checkout is paused</h3>
-          <p>
-            Check these server settings, then restart or redeploy the store.
-          </p>
-          <ul className="mt-2 list-disc pl-5">
-            {data.checkout.missing.map((key) => (
-              <li key={key}>
-                <code>{key}</code>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : data.checkout.testMode ? (
-        <p>Razorpay is in test mode. Customers cannot make real payments.</p>
-      ) : null}
       <div className="metrics">
         {[
-          [
-            'Captured less refunds',
-            money(paid.reduce((n, o) => n + o.quote.total, 0)),
-          ],
-          ['Paid orders', paid.length],
-          ['All orders', data.orders.length],
-          ['Units in stock', stock.reduce((a, b) => a + b.stock, 0)],
-        ].map(([l, v]) => (
-          <section key={l}>
-            {l}
-            <h2>{v}</h2>
+          ['Published pieces', products.filter((p) => p.published).length],
+          ['Drafts', products.filter((p) => !p.published).length],
+          ['Collections', categories.length],
+          ['Testimonials', testimonials.length],
+        ].map(([label, value]) => (
+          <section key={label}>
+            {label}
+            <h2>{value}</h2>
           </section>
         ))}
       </div>
-      <div className="summary-pair">
-        <section>
-          <h3>Best sellers by units</h3>
-          {sales.size
-            ? [...sales.entries()]
-                .sort((a, b) => b[1] - a[1])
-                .map(([name, n]) => (
-                  <p key={name}>
-                    {name} · {n}
-                  </p>
-                ))
-            : 'No captured sales yet.'}
-        </section>
-        <section>
-          <h3>Low stock</h3>
-          {!stock.some((v) => v.stock <= data.content.settings.lowStock) && (
-            <p>No low stock alerts.</p>
-          )}
-          {stock
-            .filter((v) => v.stock <= data.content.settings.lowStock)
-            .map((v, i) => (
-              <p key={i}>
-                {v.product} / {v.name} · {v.stock} left
-              </p>
-            ))}
-        </section>
-      </div>
-      <section className="inventory-table">
-        <h3 id="inventory-heading">Inventory</h3>
-        <div
-          className="table-scroll"
-          tabIndex={0}
-          role="region"
-          aria-labelledby="inventory-heading"
-        >
-          <table aria-labelledby="inventory-heading">
-            <thead>
-              <tr>
-                <th scope="col">Product</th>
-                <th scope="col">Variant</th>
-                <th scope="col">Units</th>
-                <th scope="col">Unit price</th>
-                <th scope="col">Retail value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {variants.map((v) => (
-                <tr key={v.id + '-' + v.name}>
-                  <th scope="row">
-                    <span>
-                      {v.image && <img src={v.image} alt="" loading="lazy" />}
-                      <span>
-                        {v.product}
-                        <small className="compact-value">{v.name}</small>
-                      </span>
-                    </span>
-                  </th>
-                  <td>{v.name}</td>
-                  <td
-                    data-low={
-                      !v.madeToOrder &&
-                      v.stock <= data.content.settings.lowStock
-                    }
-                  >
-                    {v.madeToOrder ? 'Made to order' : v.stock}
-                  </td>
-                  <td>{money(v.price)}</td>
-                  <td>
-                    {v.madeToOrder ? '—' : money(v.price * v.stock)}
-                    <small className="compact-value">
-                      {money(v.price)} each
-                    </small>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">Total in stock</th>
-                <td></td>
-                <td>{stock.reduce((n, v) => n + v.stock, 0)}</td>
-                <td></td>
-                <td>
-                  {money(stock.reduce((n, v) => n + v.stock * v.price, 0))}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </section>
-      {data.failed.map((f) => (
-        <section key={f.id}>
-          Delivery failed · {f.event} · {f.order_id} · {f.channel}{' '}
-          <button
-            className="underline"
-            onClick={() => run('retry', { id: f.id })}
-          >
-            Retry
-          </button>
-        </section>
-      ))}
-    </div>
-  )
-}
-function Moderation({ r, run }: { r: Review; run: Run }) {
-  const [reply, set] = useState(r.reply)
-  return (
-    <section className="stack">
-      <p>
-        {r.name} · {r.product} · {r.rating}/5 ·{' '}
-        {r.approved ? 'Visible' : 'Hidden'}
-      </p>
-      <p>{r.body}</p>
-      <textarea
-        value={reply}
-        onChange={(e) => set(e.target.value)}
-        placeholder="Your public reply"
-      />
-      <div className="row">
-        <button
-          className="pill"
-          onClick={() => run('moderate', { id: r.id, approved: true, reply })}
-        >
-          Approve and publish reply
-        </button>
-        <button
-          onClick={() => run('moderate', { id: r.id, approved: false, reply })}
-        >
-          Hide
-        </button>
-      </div>
-    </section>
+    </>
   )
 }
 type Asset = { name: string; src: string; used: boolean }
@@ -955,18 +488,13 @@ function Media({ dirty }: { dirty: boolean }) {
 const groups = [
   {
     label: 'Catalogue',
-    icon: ShoppingBag,
-    links: ['Products', 'Collections', 'Coupons'],
-  },
-  {
-    label: 'Sales & support',
-    icon: StoreIcon,
-    links: ['Orders', 'Customers', 'Enquiries', 'Reviews'],
+    icon: Images,
+    links: ['Products', 'Collections'],
   },
   {
     label: 'Website',
     icon: Flower2,
-    links: ['Homepage', 'Media', 'Testimonials', 'Settings', 'Policies'],
+    links: ['Homepage', 'Media', 'Testimonials', 'Settings'],
   },
 ]
 function Navigation({
@@ -983,7 +511,7 @@ function Navigation({
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
   return (
-    <aside className="admin-nav" aria-label="Store management">
+    <aside className="admin-nav" aria-label="Portfolio management">
       <button
         className="admin-menu"
         aria-expanded={expanded}
@@ -1080,7 +608,7 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
             Sign in
           </button>
           <output>{note}</output>
-          <a href="/">Back to the store</a>
+          <a href="/">Back to the portfolio</a>
         </form>
       </main>
     )
@@ -1098,28 +626,19 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
   const group = (
     {
       Collections: 'categories',
-      Coupons: 'coupons',
       Testimonials: 'testimonials',
-      Policies: 'policies',
     } as const
-  )[tab as 'Collections' | 'Coupons' | 'Testimonials' | 'Policies']
+  )[tab as 'Collections' | 'Testimonials']
   return (
     <main className="manager">
       <div className="row manager-header">
         <h1>Kusuma</h1>
         <a href="/" target="_blank">
-          View store ↗
+          View portfolio ↗
         </a>
         <button onClick={() => run('logout', {})}>Sign out</button>
       </div>
-      <Navigation
-        tab={tab}
-        select={(section) => {
-          select(section)
-          if (section === 'Customers' && !busy && !dirty)
-            void run('dashboard', {})
-        }}
-      />
+      <Navigation tab={tab} select={select} />
       <div className="admin-content">
         <div className="toolbar row">
           <button
@@ -1145,7 +664,7 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
         </div>
         <fieldset disabled={busy} className="stack" key={tab}>
           {!group && <h2>{tab}</h2>}
-          {tab === 'Overview' && <Analytics data={data} run={run} />}
+          {tab === 'Overview' && <Overview data={data} />}
           {tab === 'Products' && <Products s={s} edit={edit} />}
           {tab === 'Media' && <Media dirty={dirty} />}
           {group && <Collection group={group} s={s} edit={edit} />}
@@ -1173,8 +692,8 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
           {tab === 'Settings' && (
             <>
               <p>
-                Enter 10 digits for Phone. Include the country code for WhatsApp
-                and use full HTTPS links for social profiles.
+                Enter 10 digits for Phone. Include the country code for
+                WhatsApp.
               </p>
               <Fields
                 row={s.settings}
@@ -1182,93 +701,6 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
               />
             </>
           )}
-          {tab === 'Orders' && <Orders orders={data.orders} run={run} />}
-          {tab === 'Customers' && (
-            <>
-              <p>
-                {data.customers.length} customer profiles
-                {data.registrationsAvailable
-                  ? ' · ' +
-                    data.customers.filter(
-                      (c) => c.verification === 'Awaiting confirmation',
-                    ).length +
-                    ' awaiting confirmation'
-                  : ' · Supabase registration status unavailable'}
-              </p>
-              {data.customers.map((c) => (
-                <details className="customer-entry" key={c.id}>
-                  <summary>
-                    <strong>{c.name}</strong> · {c.email}
-                    <span>{c.verification}</span>
-                  </summary>
-                  <p className="mt-2">
-                    {c.provider && c.provider + ' · '}
-                    Joined{' '}
-                    {new Date(c.created).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                      timeZone: 'Asia/Kolkata',
-                    })}
-                    {' · '}
-                    {data.orders.filter((o) => o.customer === c.id).length}{' '}
-                    orders
-                  </p>
-                  {c.addresses.length > 0 && (
-                    <div className="summary-pair my-4">
-                      {c.addresses.map((a, i) => (
-                        <section key={i}>
-                          <DeliveryAddress address={a} />
-                          <a href={'tel:+91' + a.phone}>+91 {a.phone}</a>
-                        </section>
-                      ))}
-                    </div>
-                  )}
-                  {data.orders
-                    .filter((o) => o.customer === c.id)
-                    .map((o) => (
-                      <Purchase key={o.id} o={o} run={run} />
-                    ))}
-                </details>
-              ))}
-              <h3>Guest orders</h3>
-              {data.orders
-                .filter((o) => !o.customer)
-                .map((o) => (
-                  <Purchase key={o.id} o={o} run={run} />
-                ))}
-              <h3>Newsletter subscribers ({data.subscriptions.length})</h3>
-              {data.subscriptions.map((r) => (
-                <p key={r.email}>{r.email}</p>
-              ))}
-            </>
-          )}
-          {tab === 'Enquiries' &&
-            (data.enquiries.length
-              ? data.enquiries.map((e) => (
-                  <section key={e.id}>
-                    <h3>
-                      {e.custom ? 'Custom bouquet' : 'Message'} · {e.name}
-                    </h3>
-                    <a className="underline" href={'mailto:' + e.email}>
-                      {e.email}
-                    </a>
-                    <p className="my-4 whitespace-pre-line">{e.body}</p>
-                    <button
-                      className="pill"
-                      onClick={() => run('resolve', { id: e.id })}
-                    >
-                      {e.resolved ? 'Reopen' : 'Mark resolved'}
-                    </button>
-                  </section>
-                ))
-              : 'No enquiries yet.')}
-          {tab === 'Reviews' &&
-            (data.reviews.length
-              ? data.reviews.map((r) => (
-                  <Moderation key={r.id} r={r} run={run} />
-                ))
-              : 'No reviews yet.')}
         </fieldset>
       </div>
     </main>

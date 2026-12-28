@@ -1,16 +1,14 @@
 import { readPublic } from '@/lib/db'
-import Shop from '@/components/Shop'
+import Portfolio from '@/components/Shop'
+import seed from '@/data/store.json'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 export const dynamic = 'force-dynamic'
-const preview = process.env.CATALOGUE_PREVIEW === '1'
-const data = cache((page?: string) =>
-  readPublic({ includeReviews: !preview && page === 'product' }),
-)
+const data = cache(readPublic)
 type Props = { params: Promise<{ path?: string[] }> }
 export async function generateMetadata({ params }: Props) {
   const { path = [] } = await params
-  const { store } = await data(path[0])
+  const { store } = await data()
   const p = store.products.find(
     (p) => path[0] === 'product' && p.id === path[1],
   )
@@ -23,15 +21,13 @@ export async function generateMetadata({ params }: Props) {
   return {
     title:
       path[0] === 'shop'
-        ? preview
-          ? 'Crochet collection | Kusuma'
-          : 'Shop crochet gifts | Kusuma'
+        ? 'Crochet collection | Kusuma'
         : 'Kusuma — Bloomed with Love',
   }
 }
 export default async function Page({ params }: Props) {
   const { path = [] } = await params
-  const result = await data(path[0])
+  const result = await data()
   if (
     path.length &&
     !(
@@ -42,17 +38,28 @@ export default async function Page({ params }: Props) {
     )
   )
     notFound()
-  if (preview) {
-    result.store.testimonials = []
-    result.store.policies = []
-    result.store.settings = {
-      ...result.store.settings,
-      instagram: '',
-      youtube: '',
-      pinterest: '',
+  const store = { ...result.store }
+  let sampleTestimonials = false
+  if (path.length) {
+    store.testimonials = []
+  } else {
+    const original = store.testimonials.filter(
+      (entry) =>
+        !seed.testimonials.some((sample) => sample.text === entry.text),
+    )
+    if (original.length) {
+      store.testimonials = original
+    } else {
+      sampleTestimonials = true
     }
   }
   return (
-    <Shop {...result} preview={preview} page={path[0] || 'home'} id={path[1]} />
+    <Portfolio
+      key={path.join('/')}
+      store={store}
+      sampleTestimonials={sampleTestimonials}
+      page={path[0] || 'home'}
+      id={path[1]}
+    />
   )
 }

@@ -4,15 +4,10 @@
     "headline": "Handcrafted\nCrochet Flowers",
     "subtitle": "That Never Fade...",
     "intro": "Beautiful handmade creations to add\na touch of love to every moment.",
-    "action": "Shop Now",
     "collections": "Our Collection",
-    "featured": "Featured Products",
     "reviews": "Happy Customers",
     "about": "About Kusuma",
     "story": "Kusuma is a handmade crochet brand that\nbrings joy through timeless, handcrafted blooms.\nEach piece is lovingly made with care, creativity\nand a whole lot of love.",
-    "more": "From the first loop to the last ribbon, we make each flower by hand. Choose a ready-made bunch or tell us about your favourite colours and the occasion. We’ll help you put together a keepsake that feels like them.",
-    "newsletter": "Stay Connected",
-    "invitation": "Get updates on new collections and special offers!",
     "thanks": "Thank you for\nbeing a part of our journey"
   },
   "images": {
@@ -20,39 +15,13 @@
     "foot": "/art/foot.webp",
     "hero": "/art/hero.webp",
     "about": "/art/about.webp",
-    "sprig": "/art/sprig.webp",
-    "trim": "/art/trim.webp",
-    "bow": "/art/bow.webp"
+    "sprig": "/art/sprig.webp"
   },
   "settings": {
     "email": "suhasreddy149@gmail.com",
     "phone": "916360584989",
-    "whatsapp": "918431260046",
-    "instagram": "",
-    "youtube": "",
-    "pinterest": "",
-    "shipping": 79,
-    "freeAbove": 999,
-    "lowStock": 3
+    "whatsapp": "918431260046"
   },
-  "policies": [
-    {
-      "name": "Shipping Policy",
-      "text": "We ship within India. Shipping charges are shown before payment. Please contact us before ordering for a specific date."
-    },
-    {
-      "name": "Return Policy",
-      "text": "For a damaged or incorrect order, contact us with your order number and photos so we can help."
-    },
-    {
-      "name": "Terms & Conditions",
-      "text": "Each item is handmade. Colours, sizes and finishing may vary slightly from the photographs."
-    },
-    {
-      "name": "Privacy Policy",
-      "text": "We use your contact and delivery details to process orders and send updates. Contact us to request changes to your information."
-    }
-  ],
   "testimonials": [
     {
       "name": "Sneha Reddy",
@@ -106,23 +75,7 @@
       ],
       "description": "Soft pink tulips and ivory daisies finished with a blush ribbon.",
       "published": true,
-      "featured": true,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 699,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        },
-        {
-          "name": "With gift wrap",
-          "price": 769,
-          "compareAt": 0,
-          "stock": 3,
-          "madeToOrder": true
-        }
-      ]
+      "featured": true
     },
     {
       "id": "daisy",
@@ -134,23 +87,7 @@
       ],
       "description": "A joyful bunch of white daisies with golden centres and a satin bow.",
       "published": true,
-      "featured": true,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 599,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        },
-        {
-          "name": "With gift wrap",
-          "price": 669,
-          "compareAt": 0,
-          "stock": 3,
-          "madeToOrder": true
-        }
-      ]
+      "featured": true
     },
     {
       "id": "sun",
@@ -162,23 +99,7 @@
       ],
       "description": "Golden sunflowers with textured centres, tied together with a peach ribbon.",
       "published": true,
-      "featured": true,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 649,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        },
-        {
-          "name": "With gift wrap",
-          "price": 719,
-          "compareAt": 0,
-          "stock": 3,
-          "madeToOrder": true
-        }
-      ]
+      "featured": true
     },
     {
       "id": "rose",
@@ -190,23 +111,7 @@
       ],
       "description": "A classic bunch of deep red crochet roses wrapped in kraft paper.",
       "published": true,
-      "featured": true,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 749,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        },
-        {
-          "name": "With gift wrap",
-          "price": 819,
-          "compareAt": 0,
-          "stock": 3,
-          "madeToOrder": true
-        }
-      ]
+      "featured": true
     },
     {
       "id": "mixed",
@@ -218,23 +123,7 @@
       ],
       "description": "A mix of coral, pink and cream blooms with delicate green leaves.",
       "published": true,
-      "featured": false,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 799,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        },
-        {
-          "name": "With gift wrap",
-          "price": 869,
-          "compareAt": 0,
-          "stock": 3,
-          "madeToOrder": true
-        }
-      ]
+      "featured": false
     },
     {
       "id": "key",
@@ -246,16 +135,7 @@
       ],
       "description": "Two crocheted flower charms on a golden ring.",
       "published": true,
-      "featured": false,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 199,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        }
-      ]
+      "featured": false
     },
     {
       "id": "bow",
@@ -267,16 +147,7 @@
       ],
       "description": "A soft pink crochet bow on a hair clip.",
       "published": true,
-      "featured": false,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 249,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        }
-      ]
+      "featured": false
     },
     {
       "id": "pot",
@@ -288,16 +159,7 @@
       ],
       "description": "Three cheerful pink flowers in a little crocheted pot.",
       "published": true,
-      "featured": false,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 449,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        }
-      ]
+      "featured": false
     },
     {
       "id": "gift",
@@ -309,17 +171,7 @@
       ],
       "description": "A gift box with a handmade flower keychain and bow clip.",
       "published": true,
-      "featured": false,
-      "variants": [
-        {
-          "name": "Standard",
-          "price": 1099,
-          "compareAt": 0,
-          "stock": 10,
-          "madeToOrder": false
-        }
-      ]
+      "featured": false
     }
-  ],
-  "coupons": []
+  ]
 }

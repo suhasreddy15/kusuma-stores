@@ -17,7 +17,6 @@ export async function installStore(
   const [state] = await q("select to_regclass('boutique.store') as name")
   if (!state.name) await apply('001_store')
   await apply('002_storage')
-  await apply('003_phone')
   await q(
     'insert into boutique.store(id,content) values(1,$1::text::jsonb) on conflict(id) do nothing',
     [JSON.stringify(catalog.parse(seed))],

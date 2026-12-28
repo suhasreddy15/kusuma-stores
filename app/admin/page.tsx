@@ -3,7 +3,7 @@ import { dashboard } from '@/lib/admin'
 import Manager from './Manager'
 import './admin.css'
 export const metadata = {
-  title: 'Kusuma | Store management',
+  title: 'Kusuma | Portfolio management',
   robots: { index: false, follow: false },
 }
 export default async function Admin() {

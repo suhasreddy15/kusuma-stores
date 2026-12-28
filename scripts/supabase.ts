@@ -18,31 +18,6 @@ function check(ok: unknown, label: string) {
   return Boolean(ok)
 }
 
-async function authCheck(url: string) {
-  if (
-    !check(
-      key && !key.startsWith('sb_secret_'),
-      'Public Supabase key configured',
-    )
-  )
-    return
-  try {
-    const result = await fetch(url + '/auth/v1/settings', {
-      headers: { apikey: key! },
-      redirect: 'error',
-      signal: AbortSignal.timeout(12000),
-    })
-    const settings = result.ok ? await result.json() : null
-    check(
-      settings?.external?.email && settings.disable_signup === false,
-      'Email registration enabled',
-    )
-    check(settings?.mailer_autoconfirm === false, 'Email verification required')
-  } catch {
-    check(false, 'Auth service reachable')
-  }
-}
-
 async function storageCheck(url: string) {
   if (!check(secret && secret !== key, 'Separate server key configured')) return
   try {
@@ -98,7 +73,7 @@ async function dbCheck() {
           pg.hostname === 'db.' + ref + '.supabase.co' ||
             (pg.hostname.endsWith('.pooler.supabase.com') &&
               pg.username.endsWith('.' + ref)),
-          'PostgreSQL and Auth project references match',
+          'PostgreSQL and Storage project references match',
         )
       )
         return
@@ -118,17 +93,7 @@ async function dbCheck() {
             and has_table_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE')) as exposed
         from pg_class c join pg_namespace n on c.relnamespace=n.oid
         where n.nspname='boutique' and relkind in ('r','p')`)
-      const required = [
-        'store',
-        'profiles',
-        'orders',
-        'reviews',
-        'enquiries',
-        'subscriptions',
-        'limits',
-        'outbox',
-        'phone_checks',
-      ]
+      const required = ['store', 'limits']
       const missing = required.filter(
         (name) => !tables.some((t) => t.name === name),
       )
@@ -146,7 +111,7 @@ async function dbCheck() {
       if (
         !check(
           tables.every((t) => t.rls && !t.exposed),
-          'RLS enabled and commerce tables private',
+          'RLS enabled and portfolio tables private',
         )
       )
         throw Error('access')
@@ -193,14 +158,12 @@ async function dbCheck() {
         await q(`select bool_and(has_table_privilege(c.oid,'SELECT')
         and has_table_privilege(c.oid,'INSERT') and has_table_privilege(c.oid,'UPDATE')
         and has_table_privilege(c.oid,'DELETE')) as ok from pg_class c
-        where c.relnamespace='boutique'::regnamespace and c.relkind='r'`)
+        where c.relnamespace='boutique'::regnamespace and c.relname in ('store','limits') and c.relkind='r'`)
       if (!check(perms.ok, 'Server database role has store access'))
         throw Error('access')
     })
     if (setup)
-      console.log(
-        'Database setup completed. Existing products and orders were preserved.',
-      )
+      console.log('Database setup completed. Existing records were preserved.')
   } catch (error) {
     const code = String((error as { code?: string })?.code || '')
     check(
@@ -218,26 +181,7 @@ async function main() {
     return
   }
   check((env.ADMIN_PASSWORD?.length ?? 0) >= 16, 'Admin password configured')
-  await authCheck(supabaseUrl)
   if (!setup || !process.exitCode) await dbCheck()
   await storageCheck(supabaseUrl)
-  if (!env.CRON_SECRET) console.warn('Scheduled maintenance needs CRON_SECRET.')
-  if (
-    !env.RAZORPAY_WEBHOOK_SECRET?.trim() ||
-    env.RAZORPAY_WEBHOOK_SECRET === env.RAZORPAY_KEY_SECRET ||
-    /^https?:\/\//i.test(env.RAZORPAY_WEBHOOK_SECRET.trim())
-  )
-    console.warn(
-      'Configure a private Razorpay webhook signing secret separately from the webhook URL.',
-    )
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM)
-    console.warn('Order emails are not configured.')
-  if (
-    !env.WHATSAPP_TOKEN ||
-    !env.WHATSAPP_PHONE_ID ||
-    !env.WHATSAPP_TEMPLATE ||
-    !env.WHATSAPP_VERSION
-  )
-    console.warn('Automated WhatsApp updates are not configured.')
 }
 main().catch(() => check(false, 'Supabase checks did not complete.'))

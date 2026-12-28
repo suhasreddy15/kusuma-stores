@@ -6,17 +6,15 @@ import {
 } from 'node:crypto'
 import { isIP } from 'node:net'
 import { cookies } from 'next/headers'
-import { createClient } from '@supabase/supabase-js'
 import { Problem } from './model'
 import { database } from './db'
-import { supabaseUrl } from './supabase-url'
-export function sign(value: string, key: string) {
+function sign(value: string, key: string) {
   return createHmac('sha256', key).update(value).digest('hex')
 }
 function hash(v: string) {
   return createHash('sha256').update(v).digest()
 }
-export function same(a: string, b: string) {
+function same(a: string, b: string) {
   return timingSafeEqual(hash(a), hash(b))
 }
 const secure = process.env.NODE_ENV === 'production'
@@ -50,6 +48,7 @@ export async function login(password: string) {
   const token = randomBytes(32).toString('hex')
   const db = await database()
   await db.transaction(async (q) => {
+    await q('delete from boutique.limits where expires < now()')
     if (previous)
       await q('delete from boutique.limits where bucket=$1', [previous])
     await q(
@@ -96,11 +95,7 @@ export async function limit(req: Request, action: string, max: number) {
   const ip = value && isIP(value) ? value : 'local'
   await limitBucket(ip + ':' + action, max)
 }
-export async function limitBucket(
-  identity: string,
-  max: number,
-  seconds = 600,
-) {
+async function limitBucket(identity: string, max: number, seconds = 600) {
   const { query } = await database()
   const [row] = await query<{ attempts: number }>(
     `insert into boutique.limits as l values($1,1,now()+make_interval(secs => $2))
@@ -112,27 +107,4 @@ expires=case when l.expires<now() then excluded.expires else l.expires end retur
     throw new RateLimitError(
       'Too many requests. Please try again in 10 minutes.',
     )
-}
-export async function user(req: Request) {
-  const token = req.headers
-    .get('authorization')
-    ?.match(/^Bearer (\S{1,8192})$/i)?.[1]
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  if (!token || !supabaseUrl || !key)
-    throw new AuthError('Please sign in to continue.')
-  const {
-    data: { user },
-  } = await createClient(supabaseUrl, key, {
-    auth: { persistSession: false },
-  }).auth.getUser(token)
-  if (!user?.email || !user.email_confirmed_at)
-    throw new AuthError('Please verify your email and sign in again.')
-  const { query } = await database()
-  await query(
-    'insert into boutique.profiles(id,email,name) values($1,$2,$3) on conflict(id) do update set email=excluded.email',
-    [user.id, user.email, user.email.split('@')[0]],
-  )
-  return user.id
 }
