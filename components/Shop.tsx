@@ -618,7 +618,7 @@ export default function Shop({
                     alt={product.name}
                     src={product.images[photo] || product.images[0]}
                   />
-                  <div className="flex gap-2 flex-wrap">
+                  <div className={preview ? 'product-thumbnails-hidden' : 'flex gap-2 flex-wrap">
                     {product.images.map((src, i) => (
                       <button
                         aria-label={'View image ' + (i + 1)}
@@ -633,7 +633,8 @@ export default function Shop({
                 <div className="stack relative">
                   <small>{product.category}</small>
                   <h1>{product.name}</h1>
-                  <p>{product.description}</p>
+                  <p className={preview ? 'catalogue-description' : undefined}>{product.description}</p>
+                  {preview && product.images.length > 1 && (<div className="product-views"><small>More views</small><div>{product.images.map((src, i) => <button type="button" key={i} onClick={() => show(i)} aria-label={'View image ' + (i + 1)} aria-pressed={photo === i}><Image src={src} width={112} height={112} alt="" /></button>)}</div></div>)}
                   {!preview && product.variants.length > 1 && (
                     <fieldset className="variants">
                       <legend>Choose an option</legend>
