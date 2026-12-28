@@ -618,7 +618,7 @@ export default function Shop({
                     alt={product.name}
                     src={product.images[photo] || product.images[0]}
                   />
-                  <div className={preview ? 'product-thumbnails-hidden' : 'flex gap-2 flex-wrap">
+                  <div className={preview ? 'product-thumbnails-hidden' : 'flex gap-2 flex-wrap'}>
                     {product.images.map((src, i) => (
                       <button
                         aria-label={'View image ' + (i + 1)}
