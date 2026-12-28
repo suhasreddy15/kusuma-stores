@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { request, message } from '@/lib/client'
 import PasswordField from '@/components/PasswordField'
+import { mobileNumber } from '@/components/DeliveryFields'
 import OrderTotals from '@/components/OrderTotals'
 import {
   money,
@@ -79,14 +80,23 @@ function Field({
     'pinterest',
     'expires',
   ].includes(name)
+  if (name === 'phone' && typeof value === 'string')
+    return (
+      <label>
+        Phone
+        <input
+          type="tel"
+          autoComplete="tel"
+          value={'+91 ' + value.replace(/^91/, '')}
+          onChange={(e) => {
+            const digits = mobileNumber(e.target.value.replace(/^\+91\s*/, ''))
+            update(digits ? '91' + digits : '')
+          }}
+        />
+      </label>
+    )
   const type =
-    typeof value === 'number'
-      ? 'number'
-      : name === 'phone'
-        ? 'tel'
-        : name === 'expires'
-          ? 'date'
-          : 'text'
+    typeof value === 'number' ? 'number' : name === 'expires' ? 'date' : 'text'
   if (typeof value === 'boolean')
     return (
       <label className="check">
@@ -1115,7 +1125,14 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
           <button
             className="pill"
             disabled={!dirty || busy}
-            onClick={() => run('save', { version: data.version, content: s })}
+            onClick={() => {
+              if (s.settings.phone && !/^91\d{10}$/.test(s.settings.phone)) {
+                select('Settings')
+                say('Enter 10 phone digits after +91 or leave Phone empty.')
+                return
+              }
+              run('save', { version: data.version, content: s })
+            }}
           >
             Save changes
           </button>
@@ -1156,8 +1173,8 @@ export default function Manager({ initial }: { initial: Snapshot | null }) {
           {tab === 'Settings' && (
             <>
               <p>
-                Use international digits for phone and WhatsApp, and full HTTPS
-                links for social profiles.
+                Enter 10 digits for Phone. Include the country code for WhatsApp
+                and use full HTTPS links for social profiles.
               </p>
               <Fields
                 row={s.settings}
