@@ -27,7 +27,7 @@ export async function manage(action: string, body: unknown) {
         throw new Problem(
           'Portfolio content changed. Reload and reapply your edits.',
         )
-      await writeStore(q, content, current.content)
+      await writeStore(q, content, current)
     })
   }
   return dashboard()
@@ -101,7 +101,7 @@ export async function media(body: unknown) {
       const { content } = await rawStore(q, true)
       if (JSON.stringify(content).includes(remove))
         throw new Problem(
-          'This image is still in use. Replace or remove it first.',
+          'This image is still used by the portfolio or a saved version.',
         )
       if (bucket) {
         const result = await bucket.remove([remove])

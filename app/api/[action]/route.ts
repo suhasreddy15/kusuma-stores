@@ -10,6 +10,8 @@ import {
 import { BodyTooLarge, readBody, sameOrigin } from '@/lib/request'
 import { manage, upload, media } from '@/lib/admin'
 import { Problem } from '@/lib/model'
+import { database, rawStore } from '@/lib/db'
+import { invalidatePortfolio } from '@/lib/portfolio-cache'
 type Context = { params: Promise<{ action: string }> }
 const json = (data: unknown, status = 200) =>
   Response.json(data, {
@@ -19,7 +21,13 @@ const json = (data: unknown, status = 200) =>
       ...(status === 429 ? { 'Retry-After': '600' } : {}),
     },
   })
-const protectedActions = new Set(['dashboard', 'save', 'media', 'upload'])
+const protectedActions = new Set([
+  'dashboard',
+  'save',
+  'media',
+  'upload',
+  'history',
+])
 export async function POST(req: Request, ctx: Context) {
   try {
     const { action } = await ctx.params
@@ -64,7 +72,13 @@ export async function POST(req: Request, ctx: Context) {
     } else if (action === 'logout') await logout()
     else if (restricted) {
       if (action === 'media') return json(await media(body))
-      return json(await manage(action, body))
+      if (action === 'history') {
+        const { content } = await rawStore((await database()).query)
+        return json(content._history ?? [])
+      }
+      const result = await manage(action, body)
+      if (action === 'save') invalidatePortfolio()
+      return json(result)
     }
     return json({ ok: true })
   } catch (e) {

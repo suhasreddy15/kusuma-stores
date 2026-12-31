@@ -1,10 +1,11 @@
-import { readPublic } from '@/lib/db'
+import { publicPortfolio } from '@/lib/portfolio-cache'
 import Portfolio from '@/components/Shop'
 import seed from '@/data/store.json'
+import { scheduledHome, testimonialSelection } from '@/lib/model'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 export const dynamic = 'force-dynamic'
-const data = cache(readPublic)
+const data = cache(publicPortfolio)
 type Props = { params: Promise<{ path?: string[] }> }
 export async function generateMetadata({ params }: Props) {
   const { path = [] } = await params
@@ -38,21 +39,27 @@ export default async function Page({ params }: Props) {
     )
   )
     notFound()
-  const store = { ...result.store }
+  const store = scheduledHome(result.store)
   let sampleTestimonials = false
   if (path.length) {
     store.testimonials = []
+    delete store.diaries
+    delete store.bloom
+    delete store.stitches
+    delete store.comparisons
   } else {
-    const original = store.testimonials.filter(
-      (entry) =>
-        !seed.testimonials.some((sample) => sample.text === entry.text),
+    const selected = testimonialSelection(
+      store,
+      seed.testimonials.map((item) => item.text),
     )
-    if (original.length) {
-      store.testimonials = original
-    } else {
-      sampleTestimonials = true
-    }
+    store.testimonials = selected.testimonials
+    sampleTestimonials = selected.sampleTestimonials
   }
+  store.products = store.products.map(({ journey, shareText, ...piece }) =>
+    path[0] === 'product' && piece.id === path[1]
+      ? { ...piece, journey, shareText }
+      : piece,
+  )
   return (
     <Portfolio
       key={path.join('/')}

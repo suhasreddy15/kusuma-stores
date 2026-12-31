@@ -52,6 +52,39 @@ async function checkGallery(origin) {
           await page.getByText('Clear filters').click()
           await page.getByRole('searchbox').fill(first.description)
           assert(await page.locator('.cards h3').first().isVisible())
+          if (width === 390 && data.settings.rememberCollection !== false) {
+            const search = page.getByRole('searchbox')
+            const sort = page.getByLabel('Sort', { exact: true })
+            await search.fill(first.category)
+            await page
+              .getByLabel('Collection', { exact: true })
+              .selectOption(first.category)
+            await sort.selectOption('Name')
+            for (const back of [false, true]) {
+              const last = page.locator('.cards article a').last()
+              await last.scrollIntoViewIfNeeded()
+              const top = await page.evaluate(() => window.scrollY)
+              await last.click()
+              await page.waitForURL('**/product/*')
+              const link = page.getByText('← Collection', { exact: true })
+              await link.waitFor()
+              if (back) await page.goBack()
+              else await link.click()
+              await search.waitFor()
+              await page.waitForFunction(
+                (y) => Math.abs(window.scrollY - y) < 5,
+                top,
+              )
+              assert.equal(await search.inputValue(), first.category)
+              assert.equal(await sort.inputValue(), 'Name')
+              assert.equal(
+                await page
+                  .getByLabel('Collection', { exact: true })
+                  .inputValue(),
+                first.category,
+              )
+            }
+          }
         }
         if (path.startsWith('/product/') && first.images.length > 1) {
           await page

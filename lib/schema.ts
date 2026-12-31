@@ -26,7 +26,11 @@ const image = required
 const id = required.regex(/^[a-z0-9-]{1,64}$/)
 const unique = (rows: { name: string }[]) =>
   new Set(rows.map((x) => x.name.toLowerCase())).size === rows.length
+const photo = z.object({ image, caption: required.max(240) })
 const product = z.object({
+  journey: z.array(photo).max(12).optional(),
+  colours: z.array(id).max(40).optional(),
+  shareText: z.string().trim().max(240).optional(),
   id,
   name,
   description: text,
@@ -34,9 +38,70 @@ const product = z.object({
   published: z.boolean(),
   featured: z.boolean(),
   images: z.array(image).min(1).max(20),
+  making: z
+    .object({
+      yarn: z.string().trim().max(120).optional(),
+      hook: z.string().trim().max(80).optional(),
+      dimensions: z.string().trim().max(120).optional(),
+      time: z.string().trim().max(80).optional(),
+    })
+    .optional(),
 })
 export const catalog = z
   .object({
+    bloom: z
+      .object({
+        enabled: z.boolean(),
+        piece: id.or(z.literal('')),
+        start: z.iso.date(),
+        story: z.string().trim().max(600),
+      })
+      .optional(),
+    palette: z
+      .array(
+        z.object({
+          id,
+          name: required.max(32),
+          hex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        }),
+      )
+      .max(40)
+      .refine(unique, 'Use different colour names')
+      .refine((rows) => new Set(rows.map((c) => c.id)).size === rows.length)
+      .optional(),
+    diaries: z
+      .array(photo.extend({ approved: z.boolean() }))
+      .max(12)
+      .optional(),
+    banners: z
+      .array(
+        z
+          .object({
+            image,
+            headline: name,
+            subtitle: z.string().trim().max(100),
+            intro: z.string().trim().max(400),
+            start: z.iso.date(),
+            end: z.iso.date(),
+            enabled: z.boolean(),
+          })
+          .refine(
+            (b) => b.end >= b.start,
+            'End date must be on or after the start date',
+          ),
+      )
+      .max(24)
+      .optional(),
+    comparisons: z
+      .array(
+        z.object({
+          before: image,
+          after: image,
+          caption: required.max(240),
+        }),
+      )
+      .max(12)
+      .optional(),
     home: z.object({
       announcement: name,
       headline: name,
@@ -56,6 +121,9 @@ export const catalog = z
       sprig: image,
     }),
     settings: z.object({
+      shareWhatsApp: z.boolean().optional(),
+      copyLink: z.boolean().optional(),
+      rememberCollection: z.boolean().optional(),
       email: email.or(z.literal('')),
       phone: z
         .string()
@@ -68,6 +136,7 @@ export const catalog = z
     testimonials: z
       .array(z.object({ name, text, image, rating: z.int().min(1).max(5) }))
       .max(30),
+    stitches: z.array(photo).max(12).optional(),
     categories: z
       .array(z.object({ name, image }))
       .min(1)

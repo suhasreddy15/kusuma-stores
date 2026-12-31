@@ -3,7 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { mkdir, readFile } from 'node:fs/promises'
 import seed from '@/data/store.json'
 import { catalog } from './schema'
-import type { Store } from './model'
+import type { Store, Revision } from './model'
 export type Query = <T = Record<string, unknown>>(
   text: string,
   values?: unknown[],
@@ -86,58 +86,103 @@ export function database() {
     throw e
   }))
 }
-export async function rawStore(q: Query, lock = false) {
-  const [result] = await q<{ version: number; content: Store }>(
-    'select * from boutique.store where id=1' + (lock ? ' for update' : ''),
+type RecordContent = Store & { _history?: Revision[] }
+export async function rawStore(q: Query, lock = false, includeHistory = true) {
+  const projection = includeHistory
+    ? 'content'
+    : "content - '_history' as content"
+  const [result] = await q<{ version: number; content: RecordContent }>(
+    'select version, ' +
+      projection +
+      ' from boutique.store where id=1' +
+      (lock ? ' for update' : ''),
   )
   if (!result) throw Error('Store needs initial seed')
   return result
 }
 export async function readStore(q: Query) {
-  const result = await rawStore(q)
-  const settings = result.content.settings
+  const result = await rawStore(q, false, false)
+  return { version: result.version, content: portfolioFields(result.content) }
+}
+function portfolioFields(content: Store) {
+  const settings = content.settings
   const useSeedContacts =
     !Object.hasOwn(settings, 'phone') ||
     !(settings.email || settings.phone || settings.whatsapp)
-  return {
-    ...result,
-    content: catalog.parse({
-      ...result.content,
-      settings: {
-        ...settings,
-        email: settings.email || (useSeedContacts ? seed.settings.email : ''),
-        phone: settings.phone || (useSeedContacts ? seed.settings.phone : ''),
-        whatsapp:
-          settings.whatsapp || (useSeedContacts ? seed.settings.whatsapp : ''),
-      },
-    }),
-  }
+  return catalog.parse({
+    ...content,
+    settings: {
+      ...settings,
+      email: settings.email || (useSeedContacts ? seed.settings.email : ''),
+      phone: settings.phone || (useSeedContacts ? seed.settings.phone : ''),
+      whatsapp:
+        settings.whatsapp || (useSeedContacts ? seed.settings.whatsapp : ''),
+    },
+  })
 }
-export async function writeStore(q: Query, store: Store, previous: Store) {
+export async function writeStore(
+  q: Query,
+  store: Store,
+  current: { version: number; content: RecordContent },
+) {
+  const previous = current.content
   // Preserve unrelated fields in existing shared records, but never send them to clients.
   const existing = new Map(previous.products.map((p) => [p.id, p]))
   const content = {
     ...previous,
     ...store,
+    // Optional fields must also clear when restoring an older version.
+    bloom: store.bloom,
+    diaries: store.diaries,
+    palette: store.palette,
+    stitches: store.stitches,
+    banners: store.banners,
+    comparisons: store.comparisons,
+    _history: [
+      {
+        version: current.version,
+        archivedAt: new Date().toISOString(),
+        content: portfolioFields(previous),
+      },
+      ...(previous._history ?? []),
+    ].slice(0, 5),
     home: { ...previous.home, ...store.home },
     images: { ...previous.images, ...store.images },
-    settings: { ...previous.settings, ...store.settings },
-    products: store.products.map((p) => ({ ...existing.get(p.id), ...p })),
+    settings: {
+      ...previous.settings,
+      ...store.settings,
+      shareWhatsApp: store.settings.shareWhatsApp,
+      copyLink: store.settings.copyLink,
+      rememberCollection: store.settings.rememberCollection,
+    },
+    products: store.products.map((p) => ({
+      ...existing.get(p.id),
+      ...p,
+      journey: p.journey,
+      colours: p.colours,
+      shareText: p.shareText,
+      making: p.making,
+    })),
   }
   await q(
     'update boutique.store set content=$1::text::jsonb,version=version+1 where id=1',
     [JSON.stringify(content)],
   )
 }
-export async function readPublic() {
-  let store: Store
-  try {
-    store = (await readStore((await database()).query)).content
-  } catch {
-    console.error('Portfolio unavailable. Using the bundled collection.')
-    store = catalog.parse(seed)
-  }
+export async function loadPublished() {
+  const { content: store } = await readStore((await database()).query)
   return {
     store: { ...store, products: store.products.filter((p) => p.published) },
+  }
+}
+export async function readPublic(load = loadPublished) {
+  try {
+    return await load()
+  } catch {
+    console.error('Portfolio unavailable. Using the bundled collection.')
+    const store = catalog.parse(seed)
+    return {
+      store: { ...store, products: store.products.filter((p) => p.published) },
+    }
   }
 }

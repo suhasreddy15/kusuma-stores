@@ -4,6 +4,7 @@ import Image from 'next/image'
 import { useEffect, useState, useRef } from 'react'
 import {
   ArrowRight,
+  ChevronsLeftRight,
   ChevronDown,
   Mail,
   Menu,
@@ -13,9 +14,151 @@ import {
   Star,
   X,
   Images,
+  Expand,
+  Copy,
+  Check,
+  Flower2,
 } from 'lucide-react'
-import type { Product, Store } from '@/lib/model'
+import {
+  defaultPalette,
+  pieceColours,
+  makingFields,
+  makingKeys,
+  type Product,
+  type Store,
+} from '@/lib/model'
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
+const PhotoViewer = dynamic(() => import('./PhotoViewer'))
+
+function Comparison({
+  pair,
+}: {
+  pair: NonNullable<Store['comparisons']>[number]
+}) {
+  const [split, setSplit] = useState(50)
+  return (
+    <figure>
+      <div className="comparison">
+        {(['after', 'before'] as const).map((side) => (
+          <div
+            key={side}
+            style={
+              side === 'before'
+                ? { clipPath: 'inset(0 ' + (100 - split) + '% 0 0)' }
+                : undefined
+            }
+          >
+            <Image
+              src={pair[side]}
+              alt={side + ' — ' + pair.caption}
+              fill
+              sizes="(max-width: 680px) 92vw, 540px"
+            />
+            <span>{side}</span>
+          </div>
+        ))}
+        <div className="split-line" style={{ left: split + '%' }}>
+          <ChevronsLeftRight />
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          aria-label={'Compare before and after — ' + pair.caption}
+          aria-valuetext={split + '% before, ' + (100 - split) + '% after'}
+          value={split}
+          onChange={(e) => setSplit(Number(e.target.value))}
+        />
+      </div>
+      <figcaption>{pair.caption}</figcaption>
+    </figure>
+  )
+}
+
+function MakingDetails({ piece }: { piece: Product }) {
+  const entries = makingKeys.filter((k) => piece.making?.[k]?.trim())
+  if (!entries.length) return null
+  return (
+    <section className="making">
+      <h2>Making details</h2>
+      <dl>
+        {entries.map((k) => (
+          <div key={k}>
+            <dt>{makingFields[k]}</dt>
+            <dd>{piece.making?.[k]}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+function Stitches({
+  steps,
+  title = 'Behind the Stitches',
+  section = 'stitches',
+}: {
+  steps: NonNullable<Store['stitches']>
+  title?: string
+  section?: string
+}) {
+  const [index, select] = useState<number | null>(null)
+  return (
+    <section
+      className="stitches"
+      id={section}
+      aria-labelledby={section + '-heading'}
+    >
+      <h2 className="rule" id={section + '-heading'}>
+        {title}
+      </h2>
+      <div className="stitch-grid">
+        {steps.map((step, i) => (
+          <figure key={i}>
+            <button
+              aria-label={
+                (section === 'diaries'
+                  ? 'Enlarge diary photo '
+                  : 'Enlarge step ') +
+                (i + 1)
+              }
+              onClick={() => select(i)}
+            >
+              <Image
+                src={step.image}
+                alt={step.caption}
+                width={640}
+                height={480}
+                sizes="(max-width: 620px) 92vw, 30vw"
+              />
+              <Expand aria-hidden="true" />
+            </button>
+            <figcaption>
+              {section !== 'diaries' ? (
+                <span>{String(i + 1).padStart(2, '0')}</span>
+              ) : (
+                <Flower2 aria-hidden="true" />
+              )}
+              {step.caption}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      {index !== null && (
+        <PhotoViewer
+          pictures={steps.map((step) => ({
+            src: step.image,
+            label: step.caption,
+          }))}
+          index={index}
+          select={select}
+          close={() => select(null)}
+        />
+      )}
+    </section>
+  )
+}
 function Stars({ value }: { value: number }) {
   return (
     <span className="stars" aria-label={value + ' out of 5'}>
@@ -90,6 +233,75 @@ function openWhatsApp(
   window.location.assign('whatsapp://send?phone=' + encodedPhone)
 }
 
+function CollectionStrip({
+  categories,
+  title,
+}: {
+  categories: Store['categories']
+  title: string
+}) {
+  const track = useRef<HTMLDivElement>(null)
+  const sliding = categories.length > 5
+
+  function advance() {
+    const row = track.current
+    if (!row) return
+    const step = row.clientWidth / 5
+    const last = Math.round((row.scrollWidth - row.clientWidth) / step)
+    const next = Math.round(row.scrollLeft / step) + 1
+    row.scrollTo({ left: (next > last ? 0 : next) * step })
+  }
+
+  useEffect(() => {
+    if (!sliding) return
+    const timer = window.setInterval(() => {
+      const row = track.current
+      if (
+        !row ||
+        document.hidden ||
+        row.closest('.collections')?.matches(':hover, :focus-within') ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      )
+        return
+      const bounds = row.getBoundingClientRect()
+      if (bounds.bottom > 0 && bounds.top < window.innerHeight) advance()
+    }, 4500)
+    return () => window.clearInterval(timer)
+  }, [sliding])
+
+  const links = categories.map((c) => (
+    <a key={c.name} href={'/shop?category=' + encodeURIComponent(c.name)}>
+      <span>
+        <Image
+          src={c.image}
+          sizes="(max-width: 760px) 15vw, (max-width: 1600px) 10vw, 160px"
+          alt=""
+          width={220}
+          height={220}
+        />
+      </span>
+      {c.name}
+    </a>
+  ))
+  if (!sliding)
+    return (
+      <>
+        <h2>{title}</h2>
+        <div>{links}</div>
+      </>
+    )
+  return (
+    <>
+      <div className="category-title">
+        <h2>{title}</h2>
+      </div>
+      <div className="category-track" ref={track}>
+        {links}
+      </div>
+    </>
+  )
+}
+
 function Gallery({
   pieces,
   compact = false,
@@ -137,19 +349,106 @@ function Gallery({
     </div>
   )
 }
-function Collection({ store: s, close }: { store: Store; close?: () => void }) {
-  const [category, select] = useState(''),
+const browsingKey = 'kusuma-collection'
+function Collection({
+  store: s,
+  close,
+  initialCategory,
+}: {
+  store: Store
+  close?: () => void
+  initialCategory?: string
+}) {
+  const [category, select] = useState(initialCategory ?? ''),
     [query, search] = useState(''),
     [sort, setSort] = useState('Featured')
+  const [colour, setColour] = useState('')
+  const palette = s.palette ?? defaultPalette
+  const used = new Set(s.products.flatMap((p) => pieceColours(p, palette)))
+  const choices = palette.filter((c) => used.has(c.id))
   const inPanel = !!close
+  const [restoreTop, restore] = useState<number | null>(null)
   useEffect(() => {
-    if (!inPanel)
-      select(new URLSearchParams(location.search).get('category') || '')
-  }, [inPanel])
+    if (inPanel || initialCategory !== undefined) return
+    const fromUrl = new URLSearchParams(location.search).get('category') || ''
+    select(fromUrl)
+    if (s.settings.rememberCollection === false) return
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(browsingKey) || 'null')
+      if (
+        !saved ||
+        (location.hash !== '#resume' &&
+          history.state?.kusumaVisit !== saved.visit)
+      )
+        return
+      if (
+        saved.category &&
+        !s.categories.some((c) => c.name === saved.category)
+      )
+        return
+      if (palette.some((c) => c.id === saved.colour) && used.has(saved.colour))
+        setColour(saved.colour)
+      select(saved.category)
+      search(saved.query)
+      setSort(saved.sort)
+      const url = new URL(location.href)
+      url.hash = ''
+      if (saved.category) url.searchParams.set('category', saved.category)
+      else url.searchParams.delete('category')
+      history.replaceState(
+        { ...history.state, kusumaVisit: saved.visit },
+        '',
+        url,
+      )
+      restore(saved.top)
+    } catch {
+      // Browsing still works when storage is disabled.
+    }
+  }, [inPanel, initialCategory, s.settings.rememberCollection, s.categories])
+  // Apply after the filtered cards are mounted and route focus has settled.
+  useEffect(() => {
+    if (restoreTop === null) return
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: restoreTop, behavior: 'instant' })
+      restore(null)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [restoreTop])
+  function remember(e: React.MouseEvent) {
+    if (
+      inPanel ||
+      initialCategory !== undefined ||
+      s.settings.rememberCollection === false ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey
+    )
+      return
+    const link = (e.target as Element).closest('article a')
+    if (!link) return
+    try {
+      const visit = Date.now()
+      sessionStorage.setItem(
+        browsingKey,
+        JSON.stringify({
+          visit,
+          category,
+          colour,
+          query,
+          sort,
+          top: window.scrollY,
+        }),
+      )
+      history.replaceState({ ...history.state, kusumaVisit: visit }, '')
+    } catch {
+      /* Optional per-tab storage. */
+    }
+  }
   const term = query.toLowerCase().trim()
   const results = s.products
     .filter(
       (p) =>
+        (!colour || pieceColours(p, palette).includes(colour)) &&
         (!category || category === p.category) &&
         [p.name, p.category, p.description]
           .join(' ')
@@ -164,10 +463,11 @@ function Collection({ store: s, close }: { store: Store; close?: () => void }) {
   const reset = () => {
     select('')
     search('')
+    setColour('')
     setSort('Featured')
   }
   return (
-    <div className="catalog">
+    <div className="catalog" onClickCapture={remember}>
       <div className="filters">
         <input
           type="search"
@@ -195,12 +495,34 @@ function Collection({ store: s, close }: { store: Store; close?: () => void }) {
           <option>Name</option>
         </select>
       </div>
+      {choices.length > 0 && (
+        <div
+          className="colour-choices"
+          role="group"
+          aria-label="Explore by colour"
+        >
+          <strong>Explore by colour</strong>
+          <button aria-pressed={!colour} onClick={() => setColour('')}>
+            All
+          </button>
+          {choices.map((c) => (
+            <button
+              key={c.id}
+              aria-pressed={colour === c.id}
+              onClick={() => setColour(colour === c.id ? '' : c.id)}
+            >
+              <span className="yarn-dot" style={{ backgroundColor: c.hex }} />
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="gallery-summary">
         <span role="status">
           {results.length} {results.length === 1 ? 'piece' : 'pieces'}
           {category ? ' · ' + category : ''}
         </span>
-        {(category || query || sort !== 'Featured') && (
+        {(colour || category || query || sort !== 'Featured') && (
           <button className="text-link" onClick={reset}>
             Clear filters
           </button>
@@ -216,23 +538,86 @@ function Collection({ store: s, close }: { store: Store; close?: () => void }) {
     </div>
   )
 }
+function SharePiece({
+  piece,
+  settings,
+  preview,
+}: {
+  piece: Product
+  settings: Store['settings']
+  preview: boolean
+}) {
+  const [state, setState] = useState('')
+  const canShare = settings.shareWhatsApp !== false && !!settings.whatsapp
+  if (!canShare && settings.copyLink === false) return null
+  function link() {
+    return new URL('/product/' + piece.id, window.location.origin).href
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link())
+      setState('Copied')
+    } catch {
+      setState(link())
+    }
+  }
+  function send() {
+    const text = (piece.shareText || piece.name + ' · Kusuma') + '\n' + link()
+    window.open(
+      'https://wa.me/' + settings.whatsapp + '?text=' + encodeURIComponent(text),
+      '_blank',
+      'noopener,noreferrer',
+    )
+  }
+  return (
+    <div className="share-piece">
+      {canShare && (
+        <button disabled={preview} onClick={send}>
+          <MessageCircle /> Share on WhatsApp
+        </button>
+      )}
+      {settings.copyLink !== false && (
+        <button disabled={preview} onClick={copy}>
+          {state === 'Copied' ? <Check /> : <Copy />}
+          <span aria-live="polite">
+            {state === 'Copied' ? 'Copied' : 'Copy link'}
+          </span>
+        </button>
+      )}
+      {state.startsWith('http') && (
+        <input
+          readOnly
+          aria-label="Piece link"
+          onFocus={(e) => e.target.select()}
+          value={state}
+        />
+      )}
+    </div>
+  )
+}
 export default function Portfolio({
   store: s,
   page,
   id,
   sampleTestimonials,
+  preview = false,
+  initialCategory,
 }: {
   store: Store
   page: string
   id?: string
   sampleTestimonials: boolean
+  preview?: boolean
+  initialCategory?: string
 }) {
   const { home: h, settings: t, images: a } = s
   const router = useRouter()
   const [panel, open] = useState(''),
     [nav, setNav] = useState(false),
-    [photo, show] = useState(0)
+    [photo, show] = useState(0),
+    [enlarged, enlarge] = useState(false)
   const product = s.products.find((p) => p.id === id)
+  const bloom = s.products.find((p) => p.id === s.bloom?.piece)
   const featured = s.products.filter((p) => p.featured)
   const related = product
     ? s.products
@@ -245,16 +630,11 @@ export default function Portfolio({
         .slice(0, 4)
     : []
   useEffect(() => {
-    const refresh = () => {
-      if (!document.hidden) router.refresh()
-    }
-    window.addEventListener('focus', refresh)
-    const timer = setInterval(refresh, 60000)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-    }
-  }, [router])
+    if (preview || typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('kusuma-published')
+    channel.onmessage = () => router.refresh()
+    return () => channel.close()
+  }, [router, preview])
   const contact = (
     <a href="#contact" onClick={() => setNav(false)}>
       Contact
@@ -337,7 +717,7 @@ export default function Portfolio({
             <section className="hero">
               <Image
                 src={a.hero}
-                alt="Pink, white and violet crochet flowers in a woven pot"
+                alt=""
                 fill
                 loading="eager"
                 fetchPriority="high"
@@ -354,29 +734,41 @@ export default function Portfolio({
               </div>
             </section>
             <section className="collections">
-              <h2>{h.collections}</h2>
               <Image unoptimized width={90} height={120} src={a.sprig} alt="" />
-              <div>
-                {s.categories.map((c) => (
-                  <a
-                    key={c.name}
-                    href={'/shop?category=' + encodeURIComponent(c.name)}
-                  >
-                    <span>
-                      <Image
-                        src={c.image}
-                        sizes="(max-width: 760px) 15vw, (max-width: 1600px) 10vw, 160px"
-                        alt=""
-                        width={220}
-                        height={220}
-                      />
-                    </span>
-                    {c.name}
-                  </a>
-                ))}
-              </div>
+              <CollectionStrip
+                categories={s.categories}
+                title={h.collections}
+              />
               <Image unoptimized width={90} height={120} src={a.sprig} alt="" />
             </section>
+            {bloom && (
+              <section className="weekly-bloom" aria-labelledby="bloom-title">
+                <Link
+                  href={'/product/' + bloom.id}
+                  aria-label={'View ' + bloom.name}
+                >
+                  <Image
+                    width={760}
+                    height={600}
+                    src={bloom.images[0]}
+                    alt={bloom.name}
+                    sizes="(max-width: 650px) 88vw, 40vw"
+                  />
+                </Link>
+                <div>
+                  <h2 id="bloom-title">
+                    <Flower2 aria-hidden="true" /> Bloom of the Week
+                  </h2>
+                  <h3>{bloom.name}</h3>
+                  <p className={s.bloom?.story ? undefined : 'bloom-excerpt'}>
+                    {s.bloom?.story || bloom.description}
+                  </p>
+                  <Link href={'/product/' + bloom.id} className="text-link">
+                    Explore this piece <ArrowRight />
+                  </Link>
+                </div>
+              </section>
+            )}
             {featured.length > 0 && (
               <section className="featured">
                 <h2 className="rule">
@@ -388,6 +780,26 @@ export default function Portfolio({
                   View full collection <ArrowRight />
                 </Link>
               </section>
+            )}
+            {!!s.comparisons?.length && (
+              <section className="stitches" aria-labelledby="compare-heading">
+                <h2 className="rule" id="compare-heading">
+                  Before &amp; After
+                </h2>
+                <div className="comparisons">
+                  {s.comparisons.map((pair, i) => (
+                    <Comparison key={i} pair={pair} />
+                  ))}
+                </div>
+              </section>
+            )}
+            {!!s.stitches?.length && <Stitches steps={s.stitches} />}
+            {!!s.diaries?.length && (
+              <Stitches
+                section="diaries"
+                title="Customer Diaries"
+                steps={s.diaries}
+              />
             )}
             {s.testimonials.length > 0 && (
               <section id="reviews" aria-labelledby="testimonials-heading">
@@ -435,28 +847,57 @@ export default function Portfolio({
         ) : page === 'shop' ? (
           <section className="inside portfolio-collection">
             <h1 className="rule">{h.collections}</h1>
-            <Collection store={s} />
+            <Collection store={s} initialCategory={initialCategory} />
           </section>
         ) : (
           product && (
             <section className="inside">
-              <Link href="/shop">← Collection</Link>
+              <Link
+                scroll={preview || t.rememberCollection === false}
+                href={
+                  preview || t.rememberCollection === false
+                    ? '/shop'
+                    : '/shop#resume'
+                }
+              >
+                ← Collection
+              </Link>
               <div className="detail">
                 <div>
-                  <Image
-                    className="main-photo"
-                    loading="eager"
-                    sizes="(max-width: 760px) 92vw, (max-width: 1400px) 45vw, 630px"
-                    width={600}
-                    height={600}
-                    alt={product.name}
-                    src={product.images[photo] || product.images[0]}
-                  />
+                  <button
+                    className="show-photo"
+                    aria-label="Open full-screen gallery"
+                    onClick={() => enlarge(true)}
+                  >
+                    <Image
+                      className="main-photo"
+                      loading="eager"
+                      sizes="(max-width: 760px) 92vw, (max-width: 1400px) 45vw, 630px"
+                      width={600}
+                      height={600}
+                      alt={product.name}
+                      src={product.images[photo] || product.images[0]}
+                    />
+                    <Expand aria-hidden="true" />
+                  </button>
+                  {enlarged && (
+                    <PhotoViewer
+                      pictures={product.images.map((src, i) => ({
+                        src,
+                        label: product.name + ' · ' + (i + 1),
+                      }))}
+                      index={product.images[photo] ? photo : 0}
+                      select={show}
+                      close={() => enlarge(false)}
+                    />
+                  )}
                 </div>
                 <div className="stack relative">
                   <small>{product.category}</small>
                   <h1>{product.name}</h1>
                   <p className="catalogue-description">{product.description}</p>
+                  <MakingDetails piece={product} />
+                  <SharePiece piece={product} settings={t} preview={preview} />
                   {product.images.length > 1 && (
                     <div className="product-views">
                       <small>More views</small>
@@ -477,6 +918,13 @@ export default function Portfolio({
                   )}
                 </div>
               </div>
+              {!!product.journey?.length && (
+                <Stitches
+                  section="journey"
+                  title="Yarn to Bloom"
+                  steps={product.journey}
+                />
+              )}
               {related.length > 0 && (
                 <section className="related">
                   <h2 className="rule">More pieces</h2>
