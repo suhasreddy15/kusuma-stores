@@ -60,7 +60,7 @@ function Field({
 }) {
   const label =
     name === 'shareWhatsApp'
-      ? 'Share on WhatsApp'
+      ? 'Enquire on WhatsApp'
       : name.replace(/([A-Z])/g, ' $1')
   const mandatory = !['email', 'phone', 'whatsapp'].includes(name)
   if (name === 'phone' && typeof value === 'string')
@@ -430,11 +430,11 @@ function Products({
             ))}
           </div>
           <label>
-            WhatsApp share message
+            Optional WhatsApp enquiry note
             <input
               value={p.shareText ?? ''}
               maxLength={240}
-              placeholder={p.name + ' · Kusuma'}
+              placeholder="Add a note after the product link"
               onChange={(e) => {
                 const text = e.target.value
                 change((x) => (x.shareText = text))
@@ -442,8 +442,8 @@ function Products({
             />
           </label>
           <small>
-            The piece link is added automatically. Manage sharing buttons in
-            Settings.
+            The greeting, product name and link are added automatically.
+            Manage the enquiry button in Settings.
           </small>
           <h3>Making details</h3>
           <small>

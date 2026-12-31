@@ -562,7 +562,14 @@ function SharePiece({
     }
   }
   function send() {
-    const text = (piece.shareText || piece.name + ' · Kusuma') + '\n' + link()
+    const text = [
+      'Hi Kusuma, I am interested in this product.',
+      piece.name,
+      link(),
+      piece.shareText?.trim(),
+    ]
+      .filter(Boolean)
+      .join('\n')
     window.open(
       'https://wa.me/' + settings.whatsapp + '?text=' + encodeURIComponent(text),
       '_blank',
@@ -573,7 +580,7 @@ function SharePiece({
     <div className="share-piece">
       {canShare && (
         <button disabled={preview} onClick={send}>
-          <MessageCircle /> Share on WhatsApp
+          <MessageCircle /> Enquire on WhatsApp
         </button>
       )}
       {settings.copyLink !== false && (

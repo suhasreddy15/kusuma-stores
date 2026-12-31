@@ -48,5 +48,5 @@ Run `npm run check`, `npm test`, `npm run build` and `npm run check:browser-secr
 - **Bloom of the Week** rotates published featured pieces on Mondays in India, falling back to all published pieces. Choose a piece and a start date for a seven-day override. An empty story uses the piece description. Use Preview to check any date or switch off the section.
 - In **Products → Yarn to Bloom**, upload up to 12 steps for a piece. Caption and arrange them in order. Leave the section empty to hide it.
 - **Colours** manages the swatches and their order. Assign colours in Products. Initial suggestions match colour words in titles. Only assigned colours on published pieces appear in search and the collection.
-- **Settings** controls WhatsApp sharing and copying links. Each product can have its own WhatsApp message. Sharing is disabled in the admin preview.
+- **Settings** controls WhatsApp enquiries and copying links. Each draft includes the greeting, product name, link and any optional note from Products. Sharing is disabled in the admin preview.
 - **Customer Diaries** accepts up to 12 photos with captions. Obtain permission before uploading because the media URL is accessible immediately. Approve each entry to display it. Replacing a photo clears approval.
